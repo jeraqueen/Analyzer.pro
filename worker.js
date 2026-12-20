@@ -1,6 +1,6 @@
 import { connect } from "cloudflare:sockets";
 import { ScannerStateDO } from "./scanner-state.js";
-import { evaluateSixStage, DEFAULT_MODES, sessionAt } from "./scanner-engine.js";
+import { evaluateSixStage, DEFAULT_MODES, STAGE_NAMES, sessionAt } from "./scanner-engine.js";
 export { ScannerStateDO };
 const MAX_BODY_BYTES = 9 * 1024 * 1024;
 const ALLOWED_PAIRS = new Set(["EURUSD", "GBPUSD"]);
@@ -227,9 +227,30 @@ async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
 }
 async function handleSixStageSignals(env) {
-  const symbols=[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","4h","1d"],now=Math.floor(Date.now()/1000),results=[];
+  const symbols=[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","4h","1d"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
+      const stub=await scannerObjectState(env,symbol);
+      let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
+      try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}
+      const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null;
+      let previous=activeId?setups[activeId]:null;
+      if(previous&&previous.session!==session){
+        previous.status="PAUSED";
+        previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
+        setups[activeId]=previous;delete setups.__active;previous=null;
+      }
+      const mode=session==="Dead zone"?"OFF":(state.modes?.[session]||DEFAULT_MODES[session]||"OFF");
+      if(session==="Dead zone"||mode==="OFF"){
+        if(previous){
+          previous.status="PAUSED";
+          previous.history=[...(previous.history||[]),{type:"PAUSED",reason:session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · scanning paused",at:now}];
+          setups[activeId]=previous;delete setups.__active;
+        }
+        const paused={symbol,direction:"WAIT",status:"PAUSED",session,mode,reason:session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · no candle scan performed",progress:0,completedStages:0,stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scanning is disabled for this session.",timeframe:""})),setupId:previous?.id||null,history:previous?.history||[]};
+        await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
+        return paused;
+      }
       const errors={};
       const loaded=await Promise.all(timeframes.map(async tf=>{
         try{
@@ -239,21 +260,14 @@ async function handleSixStageSignals(env) {
           return [tf,sigCandles(payload.bars)];
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
-      const candles=Object.fromEntries(loaded),stub=await scannerObjectState(env,symbol);
-      let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
-      try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}
-      const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null,previous=activeId?setups[activeId]:null;
+      const candles=Object.fromEntries(loaded);
       const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
-      if(previous&&previous.session!==result.session){
-        previous.status="PAUSED";
-        previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+result.session,at:now}];
-        setups[activeId]=previous;
-      }
       const invalidStage=(result.stages||[]).find(x=>String(x.detail||"").includes("INVALIDATED"));
-      if(invalidStage&&result.setupId&&setups[result.setupId]){
-        const record=setups[result.setupId];record.status="CANCELLED";
+      if(invalidStage&&result.setupId){
+        const id=result.setupId,record=setups[id]||previous||{id,symbol,session:result.session};
+        record.status="CANCELLED";
         record.history=[...(record.history||[]),{type:"CANCELLED",reason:invalidStage.detail,at:now}];
-        setups[result.setupId]=record;delete setups.__active;
+        setups[id]=record;delete setups.__active;
         result.status="CANCELLED";result.reason=invalidStage.detail;
       }else if(result.setup){
         const id=result.setup.id,old=setups[id]||{};
