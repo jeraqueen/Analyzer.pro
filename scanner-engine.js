@@ -270,18 +270,20 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     : stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Structure development · live M1 price relative to the M5 break level; confirmation still requires a completed M5 close, displacement and FVG.", "M5");
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
-  let retracement = 0, entryZone = null;
+  let retracement = 0, entryZone = prior.entryZone || null;
   if (confirmedShift?.fvg) {
     const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
     const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
     retracement = clamp(retrace / 0.62);
     entryZone = confirmedShift.fvg;
     const inside = price >= entryZone.low && price <= entryZone.high;
-    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.max(0.01,Math.min(0.9999, retracement)), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
+    stages[4] = prior.lockedStages?.[4]?.confirmed
+      ? { ...prior.lockedStages[4] }
+      : stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.max(0.01,Math.min(0.9999, retracement)), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
     const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
     if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
-  let plan = null;
+  let plan = prior.planReady && prior.plan ? prior.plan : null;
   if (stages[4].confirmed) {
     const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
     const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
@@ -300,8 +302,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const tpOk = !!target && reward > 0, rrOk = rr >= profile.minRR;
     const score = 0.40 * (confirmCandle ? 1 : 0) + 0.20 * (slOk ? 1 : 0) + 0.20 * (tpOk ? 1 : 0) + 0.20 * (rrOk ? 1 : 0);
     const valid = !!confirmCandle && slOk && tpOk && rrOk && rangeQualityOk;
-    stages[5] = stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
-    if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
+    stages[5] = prior.lockedStages?.[5]?.confirmed
+      ? { ...prior.lockedStages[5] }
+      : stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
+    if (valid && !prior.lockedStages?.[5]?.confirmed) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
   for (let i = 1; i < 6; i++) {
@@ -312,7 +316,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const completedStages=completed;
   const finalSweepConfirmed=!!stages[2]?.confirmed&&!!sweep&&!sweepInvalidated;
   const setupId = finalSweepConfirmed ? [symbol, direction, chosen.price.toFixed(8), sweep.candle.time, session].join("|") : (prior.id || [symbol, direction, chosen.price.toFixed(8), "pending", session].join("|"));
-  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, poolQuality: chosen.quality, poolTouches: chosen.touches, poolFormedAt: chosen.formedAt, session, startDistance, sweepExtreme: finalSweepConfirmed ? sweep.extreme : prior.sweepExtreme || null, sweepTime: finalSweepConfirmed ? sweep.candle.time : prior.sweepTime || null, shift: stages[3].confirmed ? (shift?.confirmed ? {candle:shift.candle,breakLevel:shift.breakLevel,fvg:shift.fvg,score:shift.score,confirmed:true} : persistedShift) : null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
+  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, poolQuality: chosen.quality, poolTouches: chosen.touches, poolFormedAt: chosen.formedAt, session, startDistance, sweepExtreme: finalSweepConfirmed ? sweep.extreme : prior.sweepExtreme || null, sweepTime: finalSweepConfirmed ? sweep.candle.time : prior.sweepTime || null, shift: stages[3].confirmed ? (shift?.confirmed ? {candle:shift.candle,breakLevel:shift.breakLevel,fvg:shift.fvg,score:shift.score,confirmed:true} : persistedShift) : null, entryZone, plan:plan||prior.plan||null, planReady:!!plan||!!prior.planReady, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
   const grade = stages[5].confirmed ? "A" : stages[3].confirmed ? "B" : "C";
   const gradeRank = { C: 0, B: 1, A: 2 };
   const alertEligible = mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
