@@ -180,7 +180,7 @@ function findShift(bars, sweep, direction, atr, threshold) {
 }
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
-  const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), price = latest?.close || null;
+  const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), livePrice=Number(data.livePrice), livePriceTime=Number(data.livePriceTime), price = Number.isFinite(livePrice)&&livePrice>0&&livePriceTime>0&&nowSeconds-livePriceTime<=90?livePrice:(latest?.close||null);
   const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, mode = modes[session] || "OFF";
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
   if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
@@ -248,7 +248,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const penetration=lastM5?(direction==="BUY"?Math.max(0,chosen.price-lastM5.low):Math.max(0,lastM5.high-chosen.price)):0;
     const penetrationProgress=clamp(penetration/Math.max(atr5*0.5,1e-9));
     const reclaimed=lastM5&&(direction==="BUY"?lastM5.close>chosen.price:lastM5.close<chosen.price);
-    const sweepProgress=sweep?sweep.score:(0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
+    const sweepProgress=sweep?sweep.score:Math.max(0.01,0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
     stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Sweep development · approach " + round2(approachProgress) + "% · penetration " + round2(penetrationProgress) + "% · waiting for a valid reclaim close.", "M5");
   }
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
@@ -256,7 +256,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
   const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
-  else stages[3] = stage(STAGE_NAMES[3], shift?.score || 0, !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Waiting for M5 close beyond break level with displacement and FVG.", "M5");
+  else stages[3] = stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Structure development · live M1 price relative to the M5 break level; confirmation still requires a completed M5 close, displacement and FVG.", "M5");
   const confirmedShift = stages[3].confirmed ? shift : null;
   let retracement = 0, entryZone = null;
   if (confirmedShift?.fvg) {
