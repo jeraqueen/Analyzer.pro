@@ -1,4 +1,5 @@
 import { evaluateSixStage, DEFAULT_MODES, sessionAt } from "../scanner-engine.js";
+import { writeFile } from "node:fs/promises";
 
 const BASE = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const binanceSymbols = { XRPUSD: "XRPUSDT" };
@@ -62,11 +63,11 @@ function assertGating(result) {
 async function replay(symbol) {
   const data=await loadSymbol(symbol);
   const one=data["1m"],start=Math.max(25,one.length-1800);
-  let stored=null,lastSession=null,stage2Peak=null,stage2RiseThenFall=false,nonSixteenthStep=false,repeated=null,boundary=null,cancelled=null;
+  let stored=null,lastSession=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,nonSixteenthStep=false,repeated=null,boundary=null,cancelled=null;
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
-    if(lastSession&&session!==lastSession&&!boundary)boundary={from:lastSession,to:session,at:new Date(now*1000).toISOString(),mode:DEFAULT_MODES[session]||"OFF",action:"PAUSE_AND_SWITCH_PROFILE"};
+    if(lastSession==="Asian"&&session==="London"&&!boundary)boundary={from:lastSession,to:session,at:new Date(now*1000).toISOString(),mode:DEFAULT_MODES[session]||"OFF",action:"PAUSE_AND_SWITCH_PROFILE",reason:"UTC session boundary; prior setup is paused and London profile is selected."};
     lastSession=session;
     const result=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:stored,startDistance:stored?.startDistance},now);
     assertGating(result);
