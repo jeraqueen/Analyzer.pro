@@ -163,7 +163,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const contextReason = session === "Dead zone" ? "Dead zone · scanning blocked" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
-  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
+  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const atr5 = atrOf(m5), atr15 = atrOf(m15), pools = makePools(d, price, nowSeconds);
   const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
   const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
