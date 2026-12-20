@@ -77,7 +77,8 @@ async function replay(symbol) {
       if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous)stage2RiseThenFall=true;
       stage2Previous=p2;
     }
-    if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02)nonSixteenthStep=true;\n    lastOverall=result.progress;
+    if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02)nonSixteenthStep=true;
+    lastOverall=result.progress;
     if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
       const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
       cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
