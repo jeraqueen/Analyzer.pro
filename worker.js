@@ -359,23 +359,20 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   return Response.json({ok:true,provider:"Free multi-provider candle scanner · fresh six-stage Worker scan",symbols:results.length,generatedAt:now,timestamp:new Date(now*1000).toISOString(),timeframes:["1m","5m","15m"],contextTimeframes:["4h","1d"],total:results.length,available:results.filter(x=>x.feedAvailable).length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
 }
 async function handleScannerMode(request,env){
+ try{
   if(request.method==="GET"){
-    const symbol=new URL(request.url).searchParams.get("symbol")||"EURUSD";
-    if(!SCAN_SYMBOLS.has(symbol))return Response.json({error:"Unsupported symbol."},{status:400});
-    const stub=await scannerObjectState(env,symbol),state=await(await stub.fetch("https://scanner-state/state")).json();
-    return Response.json({symbol,modes:env.SCANNER_FORCE_PAPER==="true"?{Asian:"PAPER",London:"PAPER","New York":"PAPER"}:{...DEFAULT_MODES,...state.modes},forcedPaper:env.SCANNER_FORCE_PAPER==="true"},{headers:{"Cache-Control":"no-store"}});
+   const symbol=new URL(request.url).searchParams.get("symbol")||"EURUSD";
+   if(!SCAN_SYMBOLS.has(symbol))return Response.json({error:"Unsupported symbol."},{status:400});
+   const stub=await scannerObjectState(env,symbol),state=await(await stub.fetch("https://scanner-state/state")).json();
+   return Response.json({symbol,modes:env.SCANNER_FORCE_PAPER==="true"?{Asian:"PAPER",London:"PAPER","New York":"PAPER"}:{...DEFAULT_MODES,...state.modes},forcedPaper:env.SCANNER_FORCE_PAPER==="true"},{headers:{"Cache-Control":"no-store"}});
   }
   const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();
   if(env.SCANNER_FORCE_PAPER==="true")return Response.json({ok:true,forcedPaper:true,mode:"PAPER",message:"Staging forces every session to PAPER."},{headers:{"Cache-Control":"no-store"}});
   if((symbol!=="ALL"&&!SCAN_SYMBOLS.has(symbol))||!["Asian","London","New York"].includes(session)||!["OFF","PAPER","LIVE"].includes(mode))return Response.json({error:"Invalid symbol, session or mode."},{status:400});
   const targets=symbol==="ALL"?[...SCAN_SYMBOLS]:[symbol],updated=[];
-  for(const target of targets){
-    const stub=await scannerObjectState(env,target),state=await(await stub.fetch("https://scanner-state/state")).json();
-    state.modes={...DEFAULT_MODES,...state.modes,[session]:mode};
-    await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)});
-    updated.push(target);
-  }
+  for(const target of targets){const stub=await scannerObjectState(env,target),state=await(await stub.fetch("https://scanner-state/state")).json();state.modes={...DEFAULT_MODES,...state.modes,[session]:mode};await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)});updated.push(target)}
   return Response.json({ok:true,symbols:updated.length,session,mode},{headers:{"Cache-Control":"no-store"}});
+ }catch(e){return Response.json({error:"Scanner mode service failed: "+String(e?.message||e)},{status:503,headers:{"Cache-Control":"no-store"}})}
 }
 const SCAN_SYMBOLS=new Set(["EURUSD","GBPUSD","USDJPY","AUDUSD","USDCAD","USDCHF","NZDUSD","US30","US500","DXY","XAUUSD","XAGUSD","USOIL","BTCUSD","ETHUSD","XRPUSD"]);
 const YAHOO_SYMBOLS={EURUSD:"EURUSD=X",GBPUSD:"GBPUSD=X",USDJPY:"JPY=X",AUDUSD:"AUDUSD=X",USDCAD:"CAD=X",USDCHF:"CHF=X",NZDUSD:"NZDUSD=X",US30:"^DJI",US500:"^GSPC",DXY:"DX-Y.NYB",XAUUSD:"GC=F",XAGUSD:"SI=F",USOIL:"CL=F",BTCUSD:"BTC-USD",ETHUSD:"ETH-USD",XRPUSD:"XRP-USD"};
@@ -404,7 +401,7 @@ async function handleMarketNews(request){
 
 let economicCalendarCache=null,economicCalendarCacheAt=0,economicCalendarInFlight=null;
 async function handleCalendar(request){
- const force=new URL(request.url).searchParams.has('refresh');
+ const force=!!request&&new URL(request.url).searchParams.has("refresh");
  const now=Date.now(),ttl=30*60*1000;
  if(!force&&economicCalendarCache&&now-economicCalendarCacheAt<ttl)return Response.json({...economicCalendarCache,cached:true},{headers:{'Cache-Control':'public, max-age=300'}});
  if(!force&&economicCalendarInFlight){const data=await economicCalendarInFlight;return Response.json(data,{headers:{'Cache-Control':'public, max-age=300'}})}
