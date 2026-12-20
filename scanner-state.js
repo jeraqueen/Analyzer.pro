@@ -49,6 +49,25 @@ export class ScannerStateDO {
       setups: body.setups && typeof body.setups === "object" ? body.setups : JSON.parse(current.setups),
       journal: Array.isArray(body.journal) ? body.journal : JSON.parse(current.journal)
     };
+    // Scanner progress and updatedAt change on every poll. Persist only durable
+    // state transitions (confirmed stages, setup identity/status, history,
+    // modes or journal changes), not every seven-second progress refresh.
+    const stableSetups = value => {
+      const copy = structuredClone(value || {});
+      for (const setup of Object.values(copy)) {
+        if (!setup || typeof setup !== "object") continue;
+        delete setup.lastProgress;
+        delete setup.updatedAt;
+      }
+      return JSON.stringify(copy);
+    };
+    const changed =
+      JSON.stringify(state.modes) !== current.modes ||
+      stableSetups(state.setups) !== stableSetups(JSON.parse(current.setups)) ||
+      JSON.stringify(state.journal.slice(-1000)) !== current.journal;
+    if (!changed) {
+      return Response.json({ ok: true, persisted: false, updatedAt: Date.now() }, { headers: { "Cache-Control": "no-store" } });
+    }
     this.ctx.storage.sql.exec(
       "UPDATE scanner_state SET modes = ?, setups = ?, journal = ?, updated_at = ? WHERE id = 1",
       JSON.stringify(state.modes),
@@ -56,6 +75,6 @@ export class ScannerStateDO {
       JSON.stringify(state.journal.slice(-1000)),
       Date.now()
     );
-    return Response.json({ ok: true, updatedAt: Date.now() }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ok: true, persisted: true, updatedAt: Date.now() }, { headers: { "Cache-Control": "no-store" } });
   }
 }
