@@ -17,6 +17,8 @@ jobs:
         run: node scripts/scanner-replay.mjs
       - name: Verify SQLite Durable Object persistence and isolation
         run: node scripts/durable-object-state-test.mjs
+      - name: Build Worker and validate Wrangler Durable Object binding (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/analyzer-pro-dry-run
       - name: Upload replay report
         if: always()
         uses: actions/upload-artifact@v4
