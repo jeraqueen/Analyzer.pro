@@ -479,6 +479,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/service-worker.js") return new Response('self.addEventListener("install",e=>{self.skipWaiting()});self.addEventListener("activate",e=>{e.waitUntil(self.clients.claim())});self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;const u=new URL(e.request.url);if(u.origin!==self.location.origin||u.pathname.startsWith("/api/"))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))})',{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","Service-Worker-Allowed":"/api/"}});
     if (url.pathname === "/api/home" && request.method === "GET") return new Response(APP_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/api/calendar" && request.method === "GET") return handleCalendar(request);
+    if (url.pathname === "/api/news" && request.method === "GET") return handleMarketNews(request);
     if (url.pathname === "/api/market-candles" && request.method === "GET") return handleMarketCandles(request);
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env,url.searchParams.get("symbol")||null);
     if (url.pathname === "/api/candles" && request.method === "GET") return handleCandles(request);
