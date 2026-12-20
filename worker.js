@@ -658,20 +658,3 @@ export default {
 };
 
 // Feature-branch validation only; production deployment requires explicit approval.
-
-<style>
-.gemini-chart-fullscreen{position:fixed;inset:0;z-index:100000;background:#050505;color:#f4eeee;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);overflow-y:auto;overflow-x:hidden}
-.gemini-chart-fullscreen-top{min-height:50px;flex-shrink:0}
-.gemini-chart-fullscreen-body{flex:1;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;gap:8px;padding-bottom:12px}
-.gemini-chart-fullscreen-chart{height:68dvh;min-height:440px;max-height:900px;width:100%;flex:0 0 auto;background:#080808;border:1px solid #2b2020;border-radius:8px;overflow:hidden}
-.gemini-chart-fullscreen-chart svg{width:100%!important;height:100%!important;max-height:none!important;object-fit:fill}
-.gemini-chart-zoom-controls{display:flex;justify-content:center;align-items:center;gap:12px;flex-shrink:0}
-.gemini-chart-zoom-controls button{min-width:48px;height:38px;border:1px solid #713039;border-radius:9px;background:#190d0f;color:#fff;font-size:20px;font-weight:800}
-.gemini-chart-zoom-controls button:last-child{font-size:11px;min-width:72px}
-.gemini-scenario-table{flex-shrink:0;border:1px solid #552129;border-radius:10px;background:#10090a;overflow:hidden}
-.gemini-scenario-title{padding:10px 12px;color:#ff9aa1;font-size:12px;font-weight:900;letter-spacing:.04em;border-bottom:1px solid #392025}
-.gemini-scenario-row{display:flex;justify-content:space-between;gap:14px;padding:9px 12px;border-bottom:1px solid #282020;font-size:12px}
-.gemini-scenario-row span{color:#aa9b9d}.gemini-scenario-row strong{color:#fff;font-variant-numeric:tabular-nums;text-align:right}
-.gemini-scenario-wait{padding:12px;color:#e6cc78;font-size:12px;line-height:1.5}
-.gemini-chart-fullscreen-note{flex-shrink:0;font-size:11px;line-height:1.45;color:#d9c9ca;background:#160d0f;border:1px solid #482027;border-radius:9px;padding:9px}
-</style>
