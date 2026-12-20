@@ -116,7 +116,7 @@ async function replay(symbol) {
     stage2RiseFallRise:!!stage2RiseFallRise,
     overallUsesFractionalTwoDecimalProgress:nonSixteenthStep,
     sequentialGating:true,
-    repeatedCandlesStable:!!repeated?.identical,\n    xrpHasGenuineLockedSweep:symbol==="XRPUSD"?!!xrpConfirmedSweep:true,
+    repeatedCandlesStable:!!repeated?.identical,\n    xrpHasGenuineLockedSweep:symbol==="XRPUSD"?!!xrpConfirmedSweep:true,\n    xrpRepeatedSweepStable:symbol==="XRPUSD"?!!(repeated?.identical&&repeated?.stage3LockedAgain):true,
     sessionBoundaryObserved:!!boundary,
     cancellationLogged:!!cancelled
   };
@@ -125,7 +125,7 @@ async function replay(symbol) {
 const reports=[];
 for(const symbol of ["XRPUSD","GBPUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
 const failures=[];
-if(!reports.some(r=>r.checks.stage2RiseFallRise))failures.push("No real same-setup sequence showed Stage 2 rising, falling, then rising again.");\nif(!reports.find(r=>r.symbol==="XRPUSD")?.checks.xrpHasGenuineLockedSweep)failures.push("XRP replay did not find a genuine Stage 3 confirmation with Stage 3 locked.");
+if(!reports.some(r=>r.checks.stage2RiseFallRise))failures.push("No real same-setup sequence showed Stage 2 rising, falling, then rising again.");\nif(!reports.find(r=>r.symbol==="XRPUSD")?.checks.xrpHasGenuineLockedSweep)failures.push("XRP replay did not find a genuine Stage 3 confirmation with Stage 3 locked.");\nif(!reports.find(r=>r.symbol==="XRPUSD")?.checks.xrpRepeatedSweepStable)failures.push("XRP genuine Stage 3 setup did not preserve the same setup ID, locked Stage 3 and progress on identical candles.");
 if(!reports.some(r=>r.checks.overallUsesFractionalTwoDecimalProgress))failures.push("No real setup showed fractional two-decimal overall progress.");
 if(!reports.every(r=>r.checks.sequentialGating))failures.push("Sequential stage gating failed.");
 if(!reports.some(r=>r.checks.repeatedCandlesStable))failures.push("No genuinely swept setup preserved progress and setup ID when the same candles were rescanned.");
