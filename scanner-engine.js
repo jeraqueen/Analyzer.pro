@@ -60,10 +60,10 @@ function makePools(d, price, now) {
   }
   const h = new Date(now * 1000).getUTCHours();
   const asian = utcSessionBars(m5, day, 0, 7);
-  if (asian.length >= 3 && (h >= 7 || h < 7)) {
+  if (h >= 7 && asian.length >= 3) {
     add("Asian range high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.95);
     add("Asian range low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.95);
-  } else if (h < 7 && asian.length >= 3) {
+  } else if (h >= 2 && h < 7 && asian.length >= 3) {
     add("Developing Asian high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.75);
     add("Developing Asian low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.75);
   }
