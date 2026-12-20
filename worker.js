@@ -263,6 +263,7 @@ async function handleSixStageSignals(env) {
       const stub=await scannerObjectState(env,symbol);
       let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
       try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}
+      if(env.SCANNER_FORCE_PAPER==="true")state.modes={Asian:"PAPER",London:"PAPER","New York":"PAPER"};
       const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
       if(previous&&previous.session!==session){
