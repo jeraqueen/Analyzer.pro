@@ -176,12 +176,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
   if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds);
-  const pools = allPools.filter(p => {
-    const label=p.label;
-    if(session==="Asian")return /Previous London|Previous New York|Previous day|Developing Asian/.test(label);
-    if(session==="London")return /Asian range|Previous day|Previous week|Equal highs|Equal lows|M15 swing/.test(label);
-    return /Asian range|Completed London|Previous day|Previous week|Equal highs|Equal lows|M15 swing/.test(label);
-  });
+  const sourcePatterns={
+    "previous NY high/low":/Previous New York/,
+    "previous London high/low":/Previous London/,
+    "PDH/PDL":/Previous day/,
+    "developing Asian internal high/low":/Developing Asian/,
+    "completed Asian range":/Asian range/,
+    "completed London range":/Completed London/,
+    "PWH/PWL":/Previous week/,
+    "EQH/EQL":/Equal highs|Equal lows/,
+    "swing points":/M15 swing/
+  };
+  const pools=allPools.filter(p=>profile.poolSources.some(source=>sourcePatterns[source]?.test(p.label)));
   const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
   const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
   const rangeBars = session === "Asian" ? [] : m15.slice(-20);
