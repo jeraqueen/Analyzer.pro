@@ -251,7 +251,7 @@ async function handleSixStageSignals(env) {
       if(previous&&previous.session!==session){
         previous.status="PAUSED";
         previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
-        setups[activeId]=previous;delete setups.__active;previous=null;
+        setups[activeId]=previous;previous=null;
       }
       const mode=session==="Dead zone"?"OFF":(state.modes?.[session]||DEFAULT_MODES[session]||"OFF");
       if(session==="Dead zone"||mode==="OFF"){
@@ -275,6 +275,12 @@ async function handleSixStageSignals(env) {
       }));
       const candles=Object.fromEntries(loaded);
       const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      if(previous&&["PAUSED","FEED DELAYED"].includes(result.status)){
+        const reason=result.reason||"Context gate paused the setup.";
+        const history=previous.history||[],last=history.at(-1);
+        if(!last||last.type!=="PAUSED"||last.reason!==reason)history.push({type:"PAUSED",reason,at:now});
+        previous.history=history;previous.status="PAUSED";setups[previous.id]=previous;
+      }
       const invalidStage=(result.stages||[]).find(x=>String(x.detail||"").includes("INVALIDATED"));
       if(invalidStage&&result.setupId){
         const id=result.setupId,record=setups[id]||previous||{id,symbol,session:result.session};
