@@ -113,6 +113,7 @@ function makePools(d, price, now) {
 }
 function findSweep(bars, pool, direction, fromTime, atr) {
   const relevant = bars.filter(x => x.time >= fromTime);
+  let latestSweep = null;
   for (const c of relevant) {
     const penetration = direction === "BUY" ? pool.price - c.low : c.high - pool.price;
     const rejection = direction === "BUY" ? c.close > pool.price : c.close < pool.price;
@@ -122,10 +123,10 @@ function findSweep(bars, pool, direction, fromTime, atr) {
       const rej = clamp((direction === "BUY" ? c.close - pool.price : pool.price - c.close) / Math.max(atr * 0.35, 1e-9));
       const disp = clamp(body / Math.max(atr * 0.8, 1e-9));
       const wickRatio = clamp(wick / Math.max(body + wick, 1e-9));
-      return { candle: c, extreme: direction === "BUY" ? c.low : c.high, score: 0.30 * pen + 0.40 * rej + 0.20 * disp + 0.10 * wickRatio };
+      latestSweep = { candle: c, extreme: direction === "BUY" ? c.low : c.high, score: 0.30 * pen + 0.40 * rej + 0.20 * disp + 0.10 * wickRatio };
     }
   }
-  return null;
+  return latestSweep;
 }
 function findShift(bars, sweep, direction, atr, threshold) {
   if (!sweep) return null;
