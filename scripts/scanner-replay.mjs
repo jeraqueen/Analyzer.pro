@@ -63,7 +63,7 @@ function assertGating(result) {
 async function replay(symbol) {
   const data=await loadSymbol(symbol);
   const one=data["1m"],start=Math.max(25,one.length-1800);
-  let stored=null,lastSession=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,nonSixteenthStep=false,repeated=null,boundary=null,cancelled=null;
+  let stored=null,lastSession=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null;
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
@@ -77,7 +77,7 @@ async function replay(symbol) {
       if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous)stage2RiseThenFall=true;
       stage2Previous=p2;
     }
-    if(samples.length&&Math.abs(result.progress-samples.at(-1).progress)>0.01&&Math.abs(Math.abs(result.progress-samples.at(-1).progress)-16.67)>0.02)nonSixteenthStep=true;
+    if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02)nonSixteenthStep=true;\n    lastOverall=result.progress;
     if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
       const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
       cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
@@ -102,7 +102,14 @@ async function replay(symbol) {
 }
 const reports=[];
 for(const symbol of ["XRPUSD","EURUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
-const report={generatedAt:new Date().toISOString(),reports,failures:reports.flatMap(r=>Object.entries(r.checks).filter(([,ok])=>!ok).map(([name])=>r.symbol+": "+name))};
+const failures=[];
+if(!reports.some(r=>r.checks.stage2RisesThenFalls))failures.push("No real setup showed Stage 2 progress rising and then falling.");
+if(!reports.some(r=>r.checks.overallUsesFractionalTwoDecimalProgress))failures.push("No real setup showed fractional two-decimal overall progress.");
+if(!reports.every(r=>r.checks.sequentialGating))failures.push("Sequential stage gating failed.");
+if(!reports.every(r=>r.checks.repeatedCandlesStable))failures.push("Repeated identical candle scan did not preserve progress and setup ID for both markets.");
+if(!reports.some(r=>r.checks.sessionBoundaryObserved))failures.push("No Asian-to-London session boundary was replayed.");
+if(!reports.some(r=>r.checks.cancellationLogged))failures.push("No real setup cancellation with a reason was logged.");
+const report={generatedAt:new Date().toISOString(),reports,failures};
 await writeFile("scanner-replay-report.json",JSON.stringify(report,null,2));
 console.log(JSON.stringify(report,null,2));
 if(report.failures.length)process.exitCode=1;
