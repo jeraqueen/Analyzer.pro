@@ -401,7 +401,6 @@ export default {
     if (url.pathname === "/api/calendar" && request.method === "GET") return handleCalendar();
     if (url.pathname === "/api/market-candles" && request.method === "GET") return handleMarketCandles(request);
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env);
-    if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env);
     if (url.pathname === "/api/candles" && request.method === "GET") return handleCandles(request);
     if (url.pathname === "/api/signals" && request.method === "GET") return handleSixStageSignals(env);
     if (url.pathname === "/api/scanner/mode" && (request.method === "GET" || request.method === "POST")) return handleScannerMode(request,env);
