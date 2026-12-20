@@ -39,7 +39,7 @@ async function loadSymbol(symbol) {
   const data={};
   for(const tf of intervals){
     if(symbol==="XRPUSD"){
-      try{data[tf]=await binance(symbol,tf);continue}catch(e){console.warn(String(e))}
+      try{data[tf]=await binance(symbol,tf);continue}catch(e){binanceError=String(e);usedYahoo=true;console.warn(String(e))}
     }
     const yahooSymbol=symbol==="XRPUSD"?"XRP-USD":"EURUSD=X";
     const interval=tf==="4h"?"1h":tf,range=tf==="1m"?"5d":tf==="5m"||tf==="15m"?"60d":tf==="4h"?"1mo":"1y";
@@ -61,9 +61,9 @@ function assertGating(result) {
     throw new Error(result.symbol+" gating failed: Stage "+(i+1)+" advanced before Stage "+i+" confirmed.");
 }
 async function replay(symbol) {
-  const data=await loadSymbol(symbol);
+  const data=await loadSymbol(symbol),source=data.__source;
   const one=data["1m"],start=Math.max(25,one.length-1800);
-  let stored=null,lastSession=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null;
+  let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,stage2RiseFall=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null;\n  const fractionalSteps=[];
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
@@ -73,12 +73,18 @@ async function replay(symbol) {
     assertGating(result);
     const p2=Number(result.stages?.[1]?.progress)||0;
     if(!result.stages?.[1]?.confirmed){
+      if(result.setupId!==stage2TrackId){stage2TrackId=result.setupId;stage2Previous=null;stage2HadRise=false;}
       if(stage2Previous!==null&&p2>stage2Previous)stage2HadRise=true;
-      if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous)stage2RiseThenFall=true;
+      if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous&&!stage2RiseFall){
+        stage2RiseThenFall=true;stage2RiseFall={setupId:result.setupId,rise:{progress:stage2Previous,at:new Date(one[i-1].time*1000).toISOString()},fall:{progress:p2,at:new Date(now*1000).toISOString()}};
+      }
       stage2Previous=p2;
+    }else{stage2TrackId=null;stage2Previous=null;stage2HadRise=false;}
+    if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02){
+      nonSixteenthStep=true;if(fractionalSteps.length<5)fractionalSteps.push({from:Number(lastOverall).toFixed(2)+"%",to:Number(result.progress).toFixed(2)+"%"});
     }
-    if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02)nonSixteenthStep=true;
     lastOverall=result.progress;
+    for(let n=1;n<6;n++)if(!result.stages[n-1].confirmed&&result.stages[n].progress===0&&!gatingExample)gatingExample={stageWaiting:n+1,previousStage:n,previousProgress:result.stages[n-1].progress,nextProgress:result.stages[n].progress};
     if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
       const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
       cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
@@ -100,7 +106,7 @@ async function replay(symbol) {
     sessionBoundaryObserved:!!boundary,
     cancellationLogged:!!cancelled
   };
-  return {symbol,source:symbol==="XRPUSD"?"Binance public historical klines (Yahoo fallback)":"Yahoo Finance chart historical OHLC",candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
+  return {symbol,source,candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{stage2RiseFall,fractionalSteps,gating:gatingExample,repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
 }
 const reports=[];
 for(const symbol of ["XRPUSD","EURUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
