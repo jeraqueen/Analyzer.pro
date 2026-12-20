@@ -66,6 +66,7 @@ async function replay(symbol) {
   const one=data["1m"],start=Math.max(25,one.length-4000);
   let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2Phase=0,stage2Sequence=[],stage2RiseFallRise=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null,xrpConfirmedSweep=null;
   const fractionalSteps=[];
+  const progressExamples=[];
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
