@@ -155,7 +155,7 @@ function findSweep(bars, pool, direction, fromTime, atr) {
   }
   return latestSweep;
 }
-function findShift(bars, sweep, direction, atr, threshold) {
+function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   if (!sweep || !atr) return null;
   const before = bars.filter(x => x.time < sweep.candle.time).slice(-12);
   if (!before.length) return null;
@@ -172,7 +172,7 @@ function findShift(bars, sweep, direction, atr, threshold) {
     const advance = direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close;
     const directionalProgress = clamp(advance / Math.max(atr * 2, 1e-9));
     const breakProximity = clamp(1 - Math.abs(breakLevel - c.close) / Math.max(atr * 5, 1e-9));
-    const score = 0.35 * breakProximity + 0.30 * directionalProgress + 0.25 * bodyScore + 0.10 * (fvg ? 1 : 0);
+    const liveBreakProgress=Number.isFinite(Number(livePrice))?clamp(1-Math.abs(breakLevel-Number(livePrice))/Math.max(atr*3,1e-9)):0;\n    const score = 0.30 * breakProximity + 0.25 * directionalProgress + 0.20 * bodyScore + 0.10 * (fvg ? 1 : 0) + 0.15 * liveBreakProgress;
     if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score, confirmed: true };
     if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
@@ -237,7 +237,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const formationProgress = chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
-  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · nearest eligible opposing-side pool · distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "% · rises and falls with price.", "M1/M15");
+  stages[1] = stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · nearest eligible opposing-side pool · distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "% · rises and falls with price.", "M1/M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
@@ -254,7 +254,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
   if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
   const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
-  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
+  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR, price) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
   else stages[3] = stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Structure development · live M1 price relative to the M5 break level; confirmation still requires a completed M5 close, displacement and FVG.", "M5");
   const confirmedShift = stages[3].confirmed ? shift : null;
@@ -265,7 +265,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     retracement = clamp(retrace / 0.62);
     entryZone = confirmedShift.fvg;
     const inside = price >= entryZone.low && price <= entryZone.high;
-    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.min(0.9999, retracement), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
+    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.max(0.01,Math.min(0.9999, retracement)), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
     const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
     if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
@@ -288,7 +288,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const tpOk = !!target && reward > 0, rrOk = rr >= profile.minRR;
     const score = 0.40 * (confirmCandle ? 1 : 0) + 0.20 * (slOk ? 1 : 0) + 0.20 * (tpOk ? 1 : 0) + 0.20 * (rrOk ? 1 : 0);
     const valid = !!confirmCandle && slOk && tpOk && rrOk && rangeQualityOk;
-    stages[5] = stage(STAGE_NAMES[5], score, valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
+    stages[5] = stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
     if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
