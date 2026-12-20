@@ -8,9 +8,9 @@ const STAGE_NAMES = [
 ];
 const DEFAULT_MODES = { Asian: "PAPER", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
-  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5 },
-  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1 },
-  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1 }
+  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","developing Asian internal high/low"] },
+  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points"] },
+  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points"] }
 };
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
@@ -66,6 +66,23 @@ function makePools(d, price, now) {
   } else if (h < 7 && asian.length >= 3) {
     add("Developing Asian high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.75);
     add("Developing Asian low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.75);
+  }
+  if (priorDays.length) {
+    const prevDay = priorDays.at(-1);
+    for (const session of [{name:"Previous London",start:7,end:12},{name:"Previous New York",start:12,end:20}]) {
+      const bars = m5.filter(x => utcDay(x.time) === prevDay && new Date(x.time*1000).getUTCHours() >= session.start && new Date(x.time*1000).getUTCHours() < session.end);
+      if (bars.length >= 2) {
+        add(session.name+" high","HIGH",Math.max(...bars.map(x=>x.high)),bars,0.95);
+        add(session.name+" low","LOW",Math.min(...bars.map(x=>x.low)),bars,0.95);
+      }
+    }
+  }
+  if (h >= 12) {
+    const todayLondon = utcSessionBars(m5, day, 7, 12);
+    if (todayLondon.length >= 2) {
+      add("Completed London high","HIGH",Math.max(...todayLondon.map(x=>x.high)),todayLondon,0.95);
+      add("Completed London low","LOW",Math.min(...todayLondon.map(x=>x.low)),todayLondon,0.95);
+    }
   }
   const recent = m15.slice(-100), atr = atrOf(recent), tolerance = Math.max(atr * 0.12, Math.abs(price || 1) * 0.00002);
   for (const side of ["HIGH", "LOW"]) {
@@ -145,6 +162,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
   if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
   const atr5 = atrOf(m5), pools = makePools(d, price, nowSeconds);
+  const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
+  const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
+  if (session === "Asian" && asianHigh && asianLow && asianHigh.price - asianLow.price < atr5 * profile.minRangeATR) {
+    stages[1] = stage(STAGE_NAMES[1], 0, false, "Blocked · Asian range width is below the profile minimum ATR multiple.", "M15");
+    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Low-volatility Asian range · width below " + profile.minRangeATR + " ATR.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  }
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, lastPrice: price };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const eligible = pools.filter(p => p.side === side);
@@ -193,7 +216,13 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
     const stop = sign > 0 ? confirmedSweep.extreme - buffer : confirmedSweep.extreme + buffer;
     const targets = pools.filter(p => sign > 0 ? p.price > price : p.price < price).sort((a, b) => sign > 0 ? a.price - b.price : b.price - a.price);
-    const target = session === "Asian" ? (sign > 0 ? pools.filter(p => p.side === "HIGH").sort((a,b)=>a.distance-b.distance)[0] : pools.filter(p => p.side === "LOW").sort((a,b)=>a.distance-b.distance)[0]) : targets[0];
+    let target = targets[0];
+    if (session === "Asian" && asianHigh && asianLow) {
+      const midpoint = (asianHigh.price + asianLow.price) / 2;
+      const oppositeEdge = sign > 0 ? asianHigh.price : asianLow.price;
+      const asianTargets = [{label:"Asian range midpoint",price:midpoint},{label:"Opposite Asian range edge",price:oppositeEdge}].filter(x => sign > 0 ? x.price > price : x.price < price);
+      target = asianTargets.find(x => Math.abs(x.price-price) / Math.max(Math.abs(price-stop),1e-9) >= profile.minRR) || asianTargets.at(-1) || target;
+    }
     const risk = Math.abs(price - stop), reward = target ? Math.abs(target.price - price) : 0, rr = risk > 0 ? reward / risk : 0;
     const confirmCandle = m1Last && (sign > 0 ? m1Last.close > m1Last.open : m1Last.close < m1Last.open);
     const slOk = Number.isFinite(stop) && (sign > 0 ? stop < confirmedSweep.extreme : stop > confirmedSweep.extreme);
