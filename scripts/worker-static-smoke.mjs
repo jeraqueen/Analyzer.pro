@@ -7,7 +7,7 @@ const required=[
   'url.pathname === "/api/calendar"',
   'url.pathname === "/api/analyze"',
   'url.pathname === "/api/chat"',
-  'url.pathname.startsWith("/api/ctrader")',
+  'url.pathname.startsWith("/api/ctrader/")',
   'url.pathname === "/api/execute-trade"',
   'url.pathname === "/api/signals"',
   'url.pathname === "/api/mt5/signals"'
