@@ -1,6 +1,6 @@
 import { connect } from "cloudflare:sockets";
 import { ScannerStateDO } from "./scanner-state.js";
-import { evaluateSixStage, DEFAULT_MODES, STAGE_NAMES, sessionAt } from "./scanner-engine.js";
+import { evaluateSixStage, calculateProgress, DEFAULT_MODES, STAGE_NAMES, sessionAt } from "./scanner-engine.js";
 export { ScannerStateDO };
 const MAX_BODY_BYTES = 9 * 1024 * 1024;
 const ALLOWED_PAIRS = new Set(["EURUSD", "GBPUSD"]);
@@ -246,15 +246,11 @@ function scannerNewsEvent(symbol,events,now) {
   })||null;
 }
 function recalculateWorkerProgress(result) {
-  let completed=0,currentFraction=0;
-  for(let i=0;i<6;i++){
-    if(result.stages[i]?.confirmed)completed++;
-    else{currentFraction=(Number(result.stages[i]?.progress)||0)/100;break;}
-  }
-  result.completedStages=completed;
-  result.progress=Number(((100/6)*(completed+currentFraction)).toFixed(2));
+  const calculated=calculateProgress(result.stages);
+  result.completedStages=calculated.completedStages;
+  result.progress=calculated.progress;
   if(result.setup){
-    result.setup.lockedStages=result.stages.slice(0,completed).map((x,i)=>({index:i,...x}));
+    result.setup.lockedStages=result.stages.slice(0,calculated.completedStages).map((x,i)=>({index:i,...x}));
     result.setup.lastProgress=result.progress;
   }
 }
