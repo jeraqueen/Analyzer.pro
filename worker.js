@@ -239,8 +239,31 @@ function sigFmt(x){return Number.isFinite(x)?x.toFixed(5):"—"}
 async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
 }
+function scannerNewsEvent(symbol,events,now) {
+  const currencies=symbol.length===6?[symbol.slice(0,3),symbol.slice(3,6)]:(symbol.endsWith("USD")?["USD"]:[]);
+  return (events||[]).find(event=>{
+    if(event.impact!=="High"||!currencies.includes(String(event.currency||"").toUpperCase()))return false;
+    const t=Date.parse(event.date);
+    return Number.isFinite(t)&&t>=now*1000-5*60*1000&&t<=now*1000+30*60*1000;
+  })||null;
+}
+function recalculateWorkerProgress(result) {
+  let completed=0,currentFraction=0;
+  for(let i=0;i<6;i++){
+    if(result.stages[i]?.confirmed)completed++;
+    else{currentFraction=(Number(result.stages[i]?.progress)||0)/100;break;}
+  }
+  result.completedStages=completed;
+  result.progress=Number(((100/6)*(completed+currentFraction)).toFixed(2));
+  if(result.setup){
+    result.setup.lockedStages=result.stages.slice(0,completed).map((x,i)=>({index:i,...x}));
+    result.setup.lastProgress=result.progress;
+  }
+}
 async function handleSixStageSignals(env) {
   const symbols=[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","4h","1d"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
+  let newsEvents=[];
+  try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
       const stub=await scannerObjectState(env,symbol);
@@ -277,6 +300,14 @@ async function handleSixStageSignals(env) {
       }));
       const candles=Object.fromEntries(loaded);
       const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      const imminentNews=scannerNewsEvent(symbol,newsEvents,now);
+      if(imminentNews){
+        const newsReason="Blocked by imminent high-impact "+imminentNews.currency+" news: "+imminentNews.title+" · "+imminentNews.date;
+        result.newsBlocked=true;result.alertEligible=false;result.planReady=false;result.plan=null;result.direction="WAIT";result.status="NEWS BLOCKED";result.reason=newsReason;
+        if(result.stages?.[5])result.stages[5]={...result.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:newsReason};
+        recalculateWorkerProgress(result);
+        if(result.setup)result.setup.status="BLOCKED";
+      }
       if(previous&&["PAUSED","FEED DELAYED"].includes(result.status)){
         const reason=result.reason||"Context gate paused the setup.";
         const history=previous.history||[],last=history.at(-1);
@@ -304,6 +335,20 @@ async function handleSixStageSignals(env) {
       return result;
     }));
     results.push(...batch);
+  }
+  const btc=results.find(x=>x.symbol==="BTCUSD"),btcDirection=btc?.setupDirection;
+  if(btcDirection==="BUY"||btcDirection==="SELL"){
+    for(const alt of results.filter(x=>["ETHUSD","XRPUSD"].includes(x.symbol)&&["BUY","SELL"].includes(x.setupDirection)&&x.setupDirection!==btcDirection)){
+      const reason="Blocked · "+alt.symbol+" direction conflicts with BTC "+btcDirection+" bias.";
+      alt.btcDirectionBlocked=true;alt.alertEligible=false;alt.planReady=false;alt.plan=null;alt.direction="WAIT";alt.status="BTC DIRECTION BLOCKED";alt.reason=reason;
+      if(alt.stages?.[5]?.confirmed){alt.stages[5]={...alt.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:reason};recalculateWorkerProgress(alt)}
+      if(alt.setupId){
+        try{
+          const stub=await scannerObjectState(env,alt.symbol),state=await(await stub.fetch("https://scanner-state/state")).json(),record=state.setups?.[alt.setupId];
+          if(record){record.status="BLOCKED";record.history=[...(record.history||[]),{type:"PAUSED",reason,at:now}];state.setups[alt.setupId]=record;await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)})}
+        }catch{}
+      }
+    }
   }
   results.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0));
   return Response.json({ok:true,provider:"Existing live candle providers · fresh scan",timestamp:new Date(now*1000).toISOString(),total:results.length,available:results.filter(x=>x.status!=="FEED DELAYED").length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
