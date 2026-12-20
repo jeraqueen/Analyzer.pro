@@ -41,8 +41,8 @@ const stage = (name, progress, confirmed, detail, timeframe) => ({
 });
 const utcSessionBars = (bars, day, start, end) => (bars || []).filter(x => utcDay(x.time) === day && new Date(x.time * 1000).getUTCHours() >= start && new Date(x.time * 1000).getUTCHours() < end);
 function makePools(d, price, now) {
-  const pools = [], add = (label, side, value, bars, quality) => {
-    if (Number.isFinite(value) && value > 0) pools.push({ label, side, price: value, quality, touches: 1, formedAt: bars?.at(-1)?.time || now });
+  const pools = [], add = (label, side, value, bars, quality, formedAtOverride) => {
+    if (Number.isFinite(value) && value > 0) pools.push({ label, side, price: value, quality, touches: 1, formedAt: Number.isFinite(formedAtOverride) ? formedAtOverride : (bars?.at(-1)?.time || now) });
   };
   const m15 = d["15m"] || [], m5 = d["5m"] || [], daily = d["1d"] || [];
   const day = utcDay(now), dayStart = Math.floor(Date.parse(day+"T00:00:00Z")/1000), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
