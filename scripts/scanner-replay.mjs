@@ -41,11 +41,11 @@ async function loadSymbol(symbol) {
     if(symbol==="XRPUSD"){
       try{data[tf]=await binance(symbol,tf);continue}catch(e){binanceError=String(e);usedYahoo=true;console.warn(String(e))}
     }
-    const yahooSymbol=symbol==="XRPUSD"?"XRP-USD":"EURUSD=X";
+    const yahooSymbol=symbol==="XRPUSD"?"XRP-USD":symbol==="GBPUSD"?"GBPUSD=X":"EURUSD=X";
     const interval=tf==="4h"?"1h":tf,range=tf==="1m"?"5d":tf==="5m"||tf==="15m"?"60d":tf==="4h"?"1mo":"1y";
     let bars=await yahoo(yahooSymbol,interval,range);
     if(tf==="4h")bars=resample4h(bars);
-    data[tf]=bars.slice(tf==="1m"?-2000:-500);
+    data[tf]=bars.slice(tf==="1m"?-4500:tf==="5m"?-1000:-500);
   }
   for(const tf of intervals)if(!data[tf]||data[tf].length<25)throw new Error(symbol+" "+tf+" insufficient real provider candles: "+(data[tf]?.length||0));
   data.__source=symbol==="XRPUSD"?(usedYahoo?"Yahoo Finance chart OHLC · Binance fallback unavailable: "+binanceError:"Binance public historical klines"):"Yahoo Finance chart historical OHLC";
@@ -63,7 +63,7 @@ function assertGating(result) {
 }
 async function replay(symbol) {
   const data=await loadSymbol(symbol),source=data.__source;
-  const one=data["1m"],start=Math.max(25,one.length-1800);
+  const one=data["1m"],start=Math.max(25,one.length-4000);
   let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,stage2RiseFall=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null;
   const fractionalSteps=[];
   const samples=[];
@@ -111,7 +111,7 @@ async function replay(symbol) {
   return {symbol,source,candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{stage2RiseFall,fractionalSteps,gating:gatingExample,repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
 }
 const reports=[];
-for(const symbol of ["XRPUSD","EURUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
+for(const symbol of ["XRPUSD","GBPUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
 const failures=[];
 if(!reports.some(r=>r.checks.stage2RisesThenFalls))failures.push("No real setup showed Stage 2 progress rising and then falling.");
 if(!reports.some(r=>r.checks.overallUsesFractionalTwoDecimalProgress))failures.push("No real setup showed fractional two-decimal overall progress.");
