@@ -45,7 +45,7 @@ function makePools(d, price, now) {
     if (Number.isFinite(value) && value > 0) pools.push({ label, side, price: value, quality, touches: 1, formedAt: bars?.at(-1)?.time || now });
   };
   const m15 = d["15m"] || [], m5 = d["5m"] || [], daily = d["1d"] || [];
-  const day = utcDay(now), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
+  const day = utcDay(now), dayStart = Math.floor(Date.parse(day+"T00:00:00Z")/1000), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
   if (priorDays.length) {
     const prevDay=priorDays.at(-1),prev=daily.filter(x=>utcDay(x.time)===prevDay),intraday=m5.filter(x=>utcDay(x.time)===prevDay);
     const highBar=intraday.length?intraday.reduce((a,b)=>b.high>a.high?b:a):prev[0];
@@ -56,8 +56,9 @@ function makePools(d, price, now) {
   if (daily.length > 8) {
     const prior = daily.filter(x => x.time < now - 6 * 86400);
     if (prior.length) {
-      add("Previous week high · PWH", "HIGH", Math.max(...prior.slice(-7).map(x => x.high)), prior.slice(-7), 1);
-      add("Previous week low · PWL", "LOW", Math.min(...prior.slice(-7).map(x => x.low)), prior.slice(-7), 1);
+      const weekBars=prior.slice(-7),weekHigh=weekBars.reduce((a,b)=>b.high>a.high?b:a),weekLow=weekBars.reduce((a,b)=>b.low<a.low?b:a);
+      add("Previous week high · PWH", "HIGH", weekHigh.high, [weekHigh], 1, weekHigh.time+86400);
+      add("Previous week low · PWL", "LOW", weekLow.low, [weekLow], 1, weekLow.time+86400);
     }
   }
   const h = new Date(now * 1000).getUTCHours();
@@ -105,7 +106,7 @@ function makePools(d, price, now) {
       g.times.push(p.time);
     }
     for (const g of groups.filter(x => x.times.length >= 2)) {
-      pools.push({ label: side === "HIGH" ? "Equal highs · EQH" : "Equal lows · EQL", side, price: avg(g.times, () => g.price), quality: 1, touches: g.times.length, formedAt: Math.max(...g.times) });
+      pools.push({ label: side === "HIGH" ? "Equal highs · EQH" : "Equal lows · EQL", side, price: avg(g.times, () => g.price), quality: 1, touches: g.times.length, formedAt: Math.max(...g.times) + 30*60 });
     }
   }
   for (const c of recent.slice(-12)) {
