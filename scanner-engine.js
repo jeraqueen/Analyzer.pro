@@ -200,6 +200,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     stages[5] = stage(STAGE_NAMES[5], score, valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")", "M1");
     if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
+  const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED");
+  for (const locked of (prior.lockedStages || [])) {
+    if (locked && locked.confirmed && Number.isInteger(locked.index) && locked.index >= 0 && locked.index < 6 && !(locked.index === 4 && zoneInvalidated)) {
+      stages[locked.index] = { ...locked };
+    }
+  }
   let completed = 0, currentFraction = 0;
   for (let i = 0; i < 6; i++) {
     if (i > 0 && !stages[i - 1].confirmed) { stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe); }
