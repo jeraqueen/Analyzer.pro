@@ -256,7 +256,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const progress = Number(((100 / 6) * (completed + currentFraction)).toFixed(2));
   const completedStages = completed;
   const setupId = confirmedSweep ? [symbol, direction, chosen.price.toFixed(8), confirmedSweep.candle.time, session].join("|") : (prior.id || [symbol, direction, chosen.price.toFixed(8), "pending", session].join("|"));
-  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, startDistance, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
+  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, startDistance, sweepExtreme: confirmedSweep?.extreme || prior.sweepExtreme || null, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
   const grade = stages[5].confirmed ? "A" : stages[3].confirmed ? "B" : "C";
   const gradeRank = { C: 0, B: 1, A: 2 };
   const alertEligible = mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
