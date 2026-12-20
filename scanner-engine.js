@@ -50,8 +50,8 @@ function makePools(d, price, now) {
     const prevDay=priorDays.at(-1),prev=daily.filter(x=>utcDay(x.time)===prevDay),intraday=m5.filter(x=>utcDay(x.time)===prevDay);
     const highBar=intraday.length?intraday.reduce((a,b)=>b.high>a.high?b:a):prev[0];
     const lowBar=intraday.length?intraday.reduce((a,b)=>b.low<a.low?b:a):prev[0];
-    add("Previous day high · PDH", "HIGH", highBar.high, [highBar], 1);
-    add("Previous day low · PDL", "LOW", lowBar.low, [lowBar], 1);
+    add("Previous day high · PDH", "HIGH", highBar.high, [highBar], 1, dayStart);
+    add("Previous day low · PDL", "LOW", lowBar.low, [lowBar], 1, dayStart);
   }
   if (daily.length > 8) {
     const prior = daily.filter(x => x.time < now - 6 * 86400);
@@ -65,28 +65,28 @@ function makePools(d, price, now) {
   const asian = utcSessionBars(m5, day, 0, 7);
   if (h >= 7 && asian.length >= 3) {
     const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
-    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95);
-    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95);
+    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95, dayStart+7*3600);
+    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95, dayStart+7*3600);
   } else if (h >= 2 && h < 7 && asian.length >= 3) {
     const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
-    add("Developing Asian high", "HIGH", highBar.high, [highBar], 0.75);
-    add("Developing Asian low", "LOW", lowBar.low, [lowBar], 0.75);
+    add("Developing Asian high", "HIGH", highBar.high, [highBar], 0.75, highBar.time+300);
+    add("Developing Asian low", "LOW", lowBar.low, [lowBar], 0.75, lowBar.time+300);
   }
   if (priorDays.length) {
     const prevDay = priorDays.at(-1);
     for (const session of [{name:"Previous London",start:7,end:12},{name:"Previous New York",start:12,end:20}]) {
       const bars = m5.filter(x => utcDay(x.time) === prevDay && new Date(x.time*1000).getUTCHours() >= session.start && new Date(x.time*1000).getUTCHours() < session.end);
       if (bars.length >= 2) {
-        add(session.name+" high","HIGH",Math.max(...bars.map(x=>x.high)),bars,0.95);
-        add(session.name+" low","LOW",Math.min(...bars.map(x=>x.low)),bars,0.95);
+        add(session.name+" high","HIGH",Math.max(...bars.map(x=>x.high)),bars,0.95,Math.floor(Date.parse(prevDay+"T00:00:00Z")/1000)+session.end*3600);
+        add(session.name+" low","LOW",Math.min(...bars.map(x=>x.low)),bars,0.95,Math.floor(Date.parse(prevDay+"T00:00:00Z")/1000)+session.end*3600);
       }
     }
   }
   if (h >= 12) {
     const todayLondon = utcSessionBars(m5, day, 7, 12);
     if (todayLondon.length >= 2) {
-      add("Completed London high","HIGH",Math.max(...todayLondon.map(x=>x.high)),todayLondon,0.95);
-      add("Completed London low","LOW",Math.min(...todayLondon.map(x=>x.low)),todayLondon,0.95);
+      add("Completed London high","HIGH",Math.max(...todayLondon.map(x=>x.high)),todayLondon,0.95,dayStart+12*3600);
+      add("Completed London low","LOW",Math.min(...todayLondon.map(x=>x.low)),todayLondon,0.95,dayStart+12*3600);
     }
   }
   const recent = m15.slice(-100), atr = atrOf(recent), tolerance = Math.max(atr * 0.12, Math.abs(price || 1) * 0.00002);
@@ -110,8 +110,8 @@ function makePools(d, price, now) {
     }
   }
   for (const c of recent.slice(-12)) {
-    add("M15 swing high", "HIGH", c.high, [c], 0.55);
-    add("M15 swing low", "LOW", c.low, [c], 0.55);
+    add("M15 swing high", "HIGH", c.high, [c], 0.55, c.time+3*900);
+    add("M15 swing low", "LOW", c.low, [c], 0.55, c.time+3*900);
   }
   return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
     .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
