@@ -151,7 +151,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), price = latest?.close || null;
   const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES, ...(stored?.modes || {}) }, mode = modes[session] || "OFF";
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
-  if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
+  if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
   const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
   const profile = PROFILE[session];
   const blocked = session === "Dead zone" || mode === "OFF" || !profile || !["BULLISH", "BEARISH"].includes(bias);
@@ -160,7 +160,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const contextReason = session === "Dead zone" ? "Dead zone · scanning blocked" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
-  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
+  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
   const atr5 = atrOf(m5), pools = makePools(d, price, nowSeconds);
   const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
   const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
@@ -168,7 +168,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     stages[1] = stage(STAGE_NAMES[1], 0, false, "Blocked · Asian range width is below the profile minimum ATR multiple.", "M15");
     return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Low-volatility Asian range · width below " + profile.minRangeATR + " ATR.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   }
-  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, lastPrice: price };
+  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const eligible = pools.filter(p => p.side === side);
   const startDistance = stored?.startDistance || Math.max(...eligible.map(p => p.distance), atr5);
@@ -179,7 +179,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const score = 0.40 * quality + 0.30 * confidence + 0.30 * proximity;
     return { ...p, proximity, quality, confidence, score };
   }).sort((a, b) => b.score - a.score)[0];
-  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, lastPrice: price };
+  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const prior = stored?.activeSetup || {};
   const samePool = prior.poolLabel === chosen.label && Math.abs(Number(prior.poolPrice) - chosen.price) <= Math.max(atr5 * 0.1, 1e-9) && prior.session === session;
   const approachProgress = samePool ? chosen.proximity : chosen.proximity;
@@ -206,7 +206,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     retracement = clamp(retrace / 0.62);
     entryZone = confirmedShift.fvg;
     const inside = price >= entryZone.low && price <= entryZone.high;
-    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : retracement, inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
+    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.min(0.9999, retracement), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
     const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
     if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
@@ -247,9 +247,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     else { currentFraction = stages[i].progress / 100; break; }
   }
   const progress = Number(((100 / 6) * (completed + currentFraction)).toFixed(2));
-  const setupId = prior.id || [symbol, direction, chosen.price.toFixed(8), confirmedSweep?.candle.time || "pending", session].join("|");
-  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
-  const grade = stages[2].confirmed && stages[3].confirmed && stages[5].confirmed ? "A" : stages[2].confirmed && stages[3].confirmed ? "B" : "C";
+  const completedStages = completed;
+  const setupId = confirmedSweep ? [symbol, direction, chosen.price.toFixed(8), confirmedSweep.candle.time, session].join("|") : (prior.id || [symbol, direction, chosen.price.toFixed(8), "pending", session].join("|"));
+  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, startDistance, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
+  const grade = stages[5].confirmed ? "A" : stages[3].confirmed ? "B" : "C";
+  const gradeRank = { C: 0, B: 1, A: 2 };
+  const alertEligible = mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
   return {
     symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible, stages, planReady: !!plan, plan,
