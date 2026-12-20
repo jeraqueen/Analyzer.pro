@@ -17,6 +17,8 @@ jobs:
         run: node scripts/scanner-replay.mjs
       - name: Verify SQLite Durable Object persistence and isolation
         run: node scripts/durable-object-state-test.mjs
+      - name: Smoke-check existing API routes and cTrader KV integration
+        run: node scripts/worker-static-smoke.mjs
       - name: Build Worker and validate Wrangler Durable Object binding (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/analyzer-pro-dry-run
       - name: Upload replay report
