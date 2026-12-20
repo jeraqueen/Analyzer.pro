@@ -28,7 +28,7 @@ export class ScannerStateDO {
   async fetch(request) {
     await this.ready;
     const url = new URL(request.url);
-    if (request.method === "GET" || url.pathname === "/state") {
+    if (request.method === "GET") {
       const row = this.ctx.storage.sql.exec(
         "SELECT modes, setups, journal, updated_at FROM scanner_state WHERE id = 1"
       ).one();
