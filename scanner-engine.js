@@ -61,11 +61,13 @@ function makePools(d, price, now) {
   const h = new Date(now * 1000).getUTCHours();
   const asian = utcSessionBars(m5, day, 0, 7);
   if (h >= 7 && asian.length >= 3) {
-    add("Asian range high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.95);
-    add("Asian range low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.95);
+    const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
+    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95);
+    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95);
   } else if (h >= 2 && h < 7 && asian.length >= 3) {
-    add("Developing Asian high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.75);
-    add("Developing Asian low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.75);
+    const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
+    add("Developing Asian high", "HIGH", highBar.high, [highBar], 0.75);
+    add("Developing Asian low", "LOW", lowBar.low, [lowBar], 0.75);
   }
   if (priorDays.length) {
     const prevDay = priorDays.at(-1);
@@ -192,7 +194,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const approachProgress = samePool ? chosen.proximity : chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
   stages[1] = stage(STAGE_NAMES[1], approachProgress, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
-  const sweep = findSweep(m5, chosen, direction, prior.approachTime || 0, atr5);
+  const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
   } else {
