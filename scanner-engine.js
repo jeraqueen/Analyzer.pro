@@ -6,7 +6,7 @@ const STAGE_NAMES = [
   "Entry Zone Retracement",
   "Trade Validation (M1)"
 ];
-const DEFAULT_MODES = { Asian: "PAPER", London: "LIVE", "New York": "LIVE" };
+const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
   Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","developing Asian internal high/low"] },
   London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points"] },
@@ -163,7 +163,7 @@ function findShift(bars, sweep, direction, atr, threshold) {
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
   const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), price = latest?.close || null;
-  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES, ...(stored?.modes || {}) }, mode = modes[session] || "OFF";
+  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, mode = modes[session] || "OFF";
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
   if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
   const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
@@ -216,9 +216,9 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const chosen=poolCandidate?{...poolCandidate,proximity:clamp((startDistance-poolCandidate.distance)/Math.max(startDistance,1e-9))}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
-  const formationScore = 0.40*chosen.quality + 0.30*chosen.confidence + 0.30*chosen.proximity;
+  const formationProgress = chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
-  stages[1] = stage(STAGE_NAMES[1], formationScore, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
+  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + chosen.price + " · live price-to-liquidity proximity " + round2(chosen.proximity) + "% · moves up or down with price.", "M1/M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
@@ -267,11 +267,6 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
-  for (const locked of (prior.lockedStages || [])) {
-    if (locked && locked.confirmed && Number.isInteger(locked.index) && locked.index >= 0 && locked.index < 6 && !(locked.index === 4 && zoneInvalidated) && !(locked.index === 2 && sweepWasInvalidated)) {
-      stages[locked.index] = { ...locked };
-    }
-  }
   for (let i = 1; i < 6; i++) {
     if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
   }
