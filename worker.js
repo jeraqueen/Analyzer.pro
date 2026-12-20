@@ -357,7 +357,8 @@ async function handleScannerMode(request,env){
     const stub=await scannerObjectState(env,symbol),state=await(await stub.fetch("https://scanner-state/state")).json();
     return Response.json({symbol,modes:env.SCANNER_FORCE_PAPER==="true"?{Asian:"PAPER",London:"PAPER","New York":"PAPER"}:{...DEFAULT_MODES,...state.modes},forcedPaper:env.SCANNER_FORCE_PAPER==="true"},{headers:{"Cache-Control":"no-store"}});
   }
-  const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();\n  if(env.SCANNER_FORCE_PAPER==="true")return Response.json({ok:true,forcedPaper:true,mode:"PAPER",message:"Staging forces every session to PAPER."},{headers:{"Cache-Control":"no-store"}});
+  const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();
+  if(env.SCANNER_FORCE_PAPER==="true")return Response.json({ok:true,forcedPaper:true,mode:"PAPER",message:"Staging forces every session to PAPER."},{headers:{"Cache-Control":"no-store"}});
   if((symbol!=="ALL"&&!SCAN_SYMBOLS.has(symbol))||!["Asian","London","New York"].includes(session)||!["OFF","PAPER","LIVE"].includes(mode))return Response.json({error:"Invalid symbol, session or mode."},{status:400});
   const targets=symbol==="ALL"?[...SCAN_SYMBOLS]:[symbol],updated=[];
   for(const target of targets){
