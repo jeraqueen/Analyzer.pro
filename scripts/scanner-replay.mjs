@@ -70,9 +70,13 @@ async function replay(symbol) {
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
-    if(lastSession==="Asian"&&session==="London"&&!boundary)boundary={from:lastSession,to:session,at:new Date(now*1000).toISOString(),mode:DEFAULT_MODES[session]||"OFF",action:"PAUSE_AND_SWITCH_PROFILE",reason:"UTC session boundary; prior setup is paused and London profile is selected."};
+    if(lastSession&&lastSession!==session){
+      if(lastSession==="Asian"&&session==="London"&&!boundary)boundary={from:lastSession,to:session,at:new Date(now*1000).toISOString(),mode:DEFAULT_MODES[session]||"OFF",previousSetupId:stored?.id||null,action:"PAUSE_AND_SWITCH_PROFILE",reason:"UTC session boundary; prior setup is paused and London profile is selected."};
+      stored=null;
+    }
     lastSession=session;
     const result=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:stored,startDistance:stored?.startDistance},now);
+    if(result.setup?.session&&result.setup.session!==session)throw new Error(symbol+" replay carried a setup across a session boundary: "+result.setup.session+" → "+session);
     assertGating(result);
     const p2=Number(result.stages?.[1]?.progress)||0;
     const row=()=>({timestamp:new Date(now*1000).toISOString(),price:result.lastPrice,stageFractions:result.stages.map(x=>({stage:x.name,percent:Number(x.progress).toFixed(2),confirmed:!!x.confirmed})),overall:Number(result.progress).toFixed(2)+"%",setupId:result.setupId||null});
