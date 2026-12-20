@@ -190,7 +190,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
   const eligible = pools.filter(p => p.side === side);
-  const startDistance = stored?.startDistance || prior.startDistance || Math.max(...eligible.map(p => p.distance), atr5);
+  const startDistance = stored?.startDistance || prior.startDistance || Math.max(...eligible.map(p => Math.abs(price-p.price)), atr5);
   const ranked = eligible.map(p => {
     const proximity = clamp((startDistance - p.distance) / Math.max(startDistance, 1e-9));
     const quality = clamp(p.quality * (1 + Math.min(0.5, (p.touches - 1) * 0.12)));
