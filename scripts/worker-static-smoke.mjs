@@ -14,6 +14,8 @@ const required=[
 ];
 for(const route of required)assert.ok(worker.includes(route),"Existing route missing: "+route);
 assert.ok(worker.includes("CTRADER_KV"),"Existing cTrader KV integration was removed.");
+assert.ok(worker.includes("async function proxyFetchKraken"),"24/7 crypto markets must have an independent Kraken OHLC fallback.");
+assert.ok(worker.includes("proxyFetchKraken(sym,tf)"),"Crypto scanner must attempt the Kraken fallback.");
 assert.ok(worker.includes("SPREAD: N/A (no bid/ask feed)"),"Market Page must explicitly show unavailable spread data.");
 assert.ok(worker.includes("SCANNER_FORCE_PAPER"),"Staging PAPER lock is missing.");
 assert.ok(staging.includes('"name": "analyzer-pro-staging"'),"Separate staging Worker name missing.");
