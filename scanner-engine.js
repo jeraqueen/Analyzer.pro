@@ -9,8 +9,8 @@ const STAGE_NAMES = [
 const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
   Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","developing Asian internal high/low"] },
-  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points"] },
-  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points"] }
+  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
+  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
 };
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
@@ -90,11 +90,25 @@ function makePools(d, price, now) {
       }
     }
   }
+  if (h >= 7 && h < 12) {
+    const developingLondon = utcSessionBars(m5, day, 7, h + 1);
+    if (developingLondon.length >= 2) {
+      add("Developing London high", "HIGH", Math.max(...developingLondon.map(x=>x.high)), developingLondon, 0.85, developingLondon.at(-1).time+300);
+      add("Developing London low", "LOW", Math.min(...developingLondon.map(x=>x.low)), developingLondon, 0.85, developingLondon.at(-1).time+300);
+    }
+  }
   if (h >= 12) {
     const todayLondon = utcSessionBars(m5, day, 7, 12);
     if (todayLondon.length >= 2) {
       add("Completed London high","HIGH",Math.max(...todayLondon.map(x=>x.high)),todayLondon,0.95,dayStart+12*3600);
       add("Completed London low","LOW",Math.min(...todayLondon.map(x=>x.low)),todayLondon,0.95,dayStart+12*3600);
+    }
+  }
+  if (h >= 12 && h < 20) {
+    const developingNY = utcSessionBars(m5, day, 12, h + 1);
+    if (developingNY.length >= 2) {
+      add("Developing New York high", "HIGH", Math.max(...developingNY.map(x=>x.high)), developingNY, 0.85, developingNY.at(-1).time+300);
+      add("Developing New York low", "LOW", Math.min(...developingNY.map(x=>x.low)), developingNY, 0.85, developingNY.at(-1).time+300);
     }
   }
   const recent = m15.slice(-100), atr = atrOf(recent), tolerance = Math.max(atr * 0.12, Math.abs(price || 1) * 0.00002);
@@ -185,22 +199,21 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     "completed London range":/Completed London/,
     "PWH/PWL":/Previous week/,
     "EQH/EQL":/Equal highs|Equal lows/,
-    "swing points":/M15 swing/
+    "swing points":/M15 swing/,
+    "developing London range":/Developing London/,
+    "developing New York range":/Developing New York/
   };
   const pools=allPools.filter(p=>profile.poolSources.some(source=>sourcePatterns[source]?.test(p.label)));
   const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
   const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
   const rangeBars = session === "Asian" ? [] : m15.slice(-20);
   const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
-  if (rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR) {
-    stages[1] = stage(STAGE_NAMES[1], 0, false, "Blocked · active session range width is below the profile minimum ATR multiple.", "M15");
-    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Low-volatility " + session + " range · width below " + profile.minRangeATR + " ATR.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
-  }
+  const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
   if (session === "Asian" && !asianHigh && new Date(nowSeconds*1000).getUTCHours() < profile.developingAsianMinHours) {
     stages[1] = stage(STAGE_NAMES[1], 0, false, "Waiting for " + profile.developingAsianMinHours + " hours of developing Asian range.", "M15");
     return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Asian internal liquidity is not tradable until the configured minimum range age.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   }
-  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
   const eligible = pools.filter(p => p.side === side);
@@ -212,13 +225,14 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   }).sort((a,b)=>b.baseScore-a.baseScore||a.distance-b.distance);
   const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? rankedBase.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
   const poolCandidate=priorPool||rankedBase[0];
-  const startDistance=stored?.startDistance||prior.startDistance||(poolCandidate?Math.max(poolCandidate.distance,atr5):atr5);
-  const chosen=poolCandidate?{...poolCandidate,proximity:clamp((startDistance-poolCandidate.distance)/Math.max(startDistance,1e-9))}:null;
+  const approachRadius=Math.max(atr5*2.5, Math.abs(price||1)*0.0001);
+  const startDistance=approachRadius;
+  const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
-  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const formationProgress = chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
-  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + chosen.price + " · live price-to-liquidity proximity " + round2(chosen.proximity) + "% · moves up or down with price.", "M1/M15");
+  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + chosen.price + " · " + pools.length + " verified liquidity pools mapped · live approach progress " + round2(chosen.proximity) + "% (within 2.5 ATR) · rises and falls with price.", "M1/M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
@@ -262,8 +276,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const slOk = Number.isFinite(stop) && (sign > 0 ? stop < confirmedSweep.extreme : stop > confirmedSweep.extreme);
     const tpOk = !!target && reward > 0, rrOk = rr >= profile.minRR;
     const score = 0.40 * (confirmCandle ? 1 : 0) + 0.20 * (slOk ? 1 : 0) + 0.20 * (tpOk ? 1 : 0) + 0.20 * (rrOk ? 1 : 0);
-    const valid = !!confirmCandle && slOk && tpOk && rrOk;
-    stages[5] = stage(STAGE_NAMES[5], score, valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")", "M1");
+    const valid = !!confirmCandle && slOk && tpOk && rrOk && rangeQualityOk;
+    stages[5] = stage(STAGE_NAMES[5], score, valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
     if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
@@ -283,7 +297,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible, stages, planReady: !!plan, plan,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
-    liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,12).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
+    liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
     sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
     entryZone, reason: contextReason, setup, startDistance, pool: chosen
   };
