@@ -36,7 +36,7 @@ function resample4h(bars) {
   return [...map.values()].sort((a,b)=>a.time-b.time);
 }
 async function loadSymbol(symbol) {
-  const data={};
+  const data={};let usedYahoo=false,binanceError=null;
   for(const tf of intervals){
     if(symbol==="XRPUSD"){
       try{data[tf]=await binance(symbol,tf);continue}catch(e){binanceError=String(e);usedYahoo=true;console.warn(String(e))}
@@ -48,6 +48,7 @@ async function loadSymbol(symbol) {
     data[tf]=bars.slice(tf==="1m"?-2000:-500);
   }
   for(const tf of intervals)if(!data[tf]||data[tf].length<25)throw new Error(symbol+" "+tf+" insufficient real provider candles: "+(data[tf]?.length||0));
+  data.__source=symbol==="XRPUSD"?(usedYahoo?"Yahoo Finance chart OHLC · Binance fallback unavailable: "+binanceError:"Binance public historical klines"):"Yahoo Finance chart historical OHLC";
   return data;
 }
 function closedAt(data, now) {
