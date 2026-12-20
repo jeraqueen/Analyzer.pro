@@ -222,17 +222,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const quality=clamp(p.quality*(1+Math.min(0.5,(p.touches-1)*0.12)));
     const confidence=clamp(p.touches>=2?1:0.65);
     return {...p,distance,quality,confidence,baseScore:0.40*quality+0.30*confidence};
-  }).sort((a,b)=>b.baseScore-a.baseScore||a.distance-b.distance);
-  const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? rankedBase.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
-  const poolCandidate=priorPool||rankedBase[0];
-  const approachRadius=Math.max(atr5*2.5, Math.abs(price||1)*0.0001);
+  }).sort((a,b)=>a.distance-b.distance||b.baseScore-a.baseScore);
+  // Re-select the nearest valid opposing-side pool on every scan. Do not pin
+  // Stage 2 to a stale, farther pool when price or newly formed liquidity changes.
+  const poolCandidate=rankedBase[0];
+  const approachRadius=Math.max(atr5*5, Math.abs(price||1)*0.0002);
   const startDistance=approachRadius;
   const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const formationProgress = chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
-  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + chosen.price + " · " + pools.length + " verified liquidity pools mapped · live approach progress " + round2(chosen.proximity) + "% (within 2.5 ATR) · rises and falls with price.", "M1/M15");
+  stages[1] = stage(STAGE_NAMES[1], formationProgress, formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · nearest eligible opposing-side pool · distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "% · rises and falls with price.", "M1/M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
