@@ -172,7 +172,8 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
     const advance = direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close;
     const directionalProgress = clamp(advance / Math.max(atr * 2, 1e-9));
     const breakProximity = clamp(1 - Math.abs(breakLevel - c.close) / Math.max(atr * 5, 1e-9));
-    const liveBreakProgress=Number.isFinite(Number(livePrice))?clamp(1-Math.abs(breakLevel-Number(livePrice))/Math.max(atr*3,1e-9)):0;\n    const score = 0.30 * breakProximity + 0.25 * directionalProgress + 0.20 * bodyScore + 0.10 * (fvg ? 1 : 0) + 0.15 * liveBreakProgress;
+    const liveBreakProgress=Number.isFinite(Number(livePrice))?clamp(1-Math.abs(breakLevel-Number(livePrice))/Math.max(atr*3,1e-9)):0;
+    const score = 0.30 * breakProximity + 0.25 * directionalProgress + 0.20 * bodyScore + 0.10 * (fvg ? 1 : 0) + 0.15 * liveBreakProgress;
     if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score, confirmed: true };
     if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
