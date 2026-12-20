@@ -1,0 +1,100 @@
+import { evaluateSixStage, DEFAULT_MODES, sessionAt } from "../scanner-engine.js";
+
+const BASE = "https://query1.finance.yahoo.com/v8/finance/chart/";
+const binanceSymbols = { XRPUSD: "XRPUSDT" };
+const intervals = ["1m", "5m", "15m", "4h", "1d"];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function yahoo(symbol, interval, range) {
+  const url = BASE + encodeURIComponent(symbol) + "?interval=" + interval + "&range=" + range + "&includePrePost=true";
+  const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" } });
+  if (!response.ok) throw new Error("Yahoo HTTP " + response.status + " for " + symbol + " " + interval);
+  const raw = await response.json(), result = raw?.chart?.result?.[0], quote = result?.indicators?.quote?.[0];
+  if (!result || !quote) throw new Error("Yahoo returned no OHLC for " + symbol + " " + interval);
+  return (result.timestamp || []).map((time, i) => {
+    const open=quote.open?.[i], high=quote.high?.[i], low=quote.low?.[i], close=quote.close?.[i];
+    return [open,high,low,close].every(Number.isFinite) ? {time:Number(time),open:Number(open),high:Number(high),low:Number(low),close:Number(close),volume:Number(quote.volume?.[i]||0)} : null;
+  }).filter(Boolean);
+}
+async function binance(symbol, interval) {
+  const url = "https://api.binance.com/api/v3/klines?symbol="+binanceSymbols[symbol]+"&interval="+interval+"&limit=500";
+  const response = await fetch(url, { headers: { "Accept": "application/json" } });
+  if (!response.ok) throw new Error("Binance HTTP "+response.status+" for "+symbol+" "+interval);
+  const rows=await response.json();
+  return rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+}
+function resample4h(bars) {
+  const map=new Map();
+  for(const b of bars){const t=Math.floor(b.time/14400)*14400;const x=map.get(t);if(!x)map.set(t,{time:t,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume||0});else{x.high=Math.max(x.high,b.high);x.low=Math.min(x.low,b.low);x.close=b.close;x.volume+=(b.volume||0)}}
+  return [...map.values()].sort((a,b)=>a.time-b.time);
+}
+async function loadSymbol(symbol) {
+  const data={};
+  for(const tf of intervals){
+    if(symbol==="XRPUSD"){
+      try{data[tf]=await binance(symbol,tf);continue}catch(e){console.warn(String(e))}
+    }
+    const yahooSymbol=symbol==="XRPUSD"?"XRP-USD":"EURUSD=X";
+    const interval=tf==="4h"?"1h":tf,range=tf==="1m"?"5d":tf==="5m"||tf==="15m"?"60d":tf==="4h"?"1mo":"1y";
+    let bars=await yahoo(yahooSymbol,interval,range);
+    if(tf==="4h")bars=resample4h(bars);
+    data[tf]=bars.slice(-500);
+  }
+  for(const tf of intervals)if(!data[tf]||data[tf].length<25)throw new Error(symbol+" "+tf+" insufficient real provider candles: "+(data[tf]?.length||0));
+  return data;
+}
+function closedAt(data, now) {
+  return Object.fromEntries(intervals.map(tf=>{
+    const seconds={"1m":60,"5m":300,"15m":900,"4h":14400,"1d":86400}[tf];
+    return [tf,data[tf].filter(x=>x.time+seconds<=now)];
+  }));
+}
+function assertGating(result) {
+  for(let i=1;i<6;i++)if(!result.stages[i-1].confirmed&&Number(result.stages[i].progress)!==0)
+    throw new Error(result.symbol+" gating failed: Stage "+(i+1)+" advanced before Stage "+i+" confirmed.");
+}
+async function replay(symbol) {
+  const data=await loadSymbol(symbol);
+  const one=data["1m"],start=Math.max(25,one.length-360);
+  let stored=null,lastSession=null,stage2Peak=null,stage2RiseThenFall=false,nonSixteenthStep=false,repeated=null,boundary=null,cancelled=null;
+  const samples=[];
+  for(let i=start;i<one.length;i++){
+    const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
+    if(lastSession&&session!==lastSession&&!boundary)boundary={from:lastSession,to:session,at:new Date(now*1000).toISOString(),mode:DEFAULT_MODES[session]||"OFF",action:"PAUSE_AND_SWITCH_PROFILE"};
+    lastSession=session;
+    const result=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:stored,startDistance:stored?.startDistance},now);
+    assertGating(result);
+    const p2=Number(result.stages?.[1]?.progress)||0;
+    if(!result.stages?.[1]?.confirmed){
+      if(stage2Peak===null)stage2Peak=p2;
+      else if(p2>stage2Peak)stage2Peak=p2;
+      else if(stage2Peak-p2>=0.01&&stage2Peak>p2)stage2RiseThenFall=true;
+    }
+    if(samples.length&&Math.abs(result.progress-samples.at(-1).progress)>0.01&&Math.abs(Math.abs(result.progress-samples.at(-1).progress)-16.67)>0.02)nonSixteenthStep=true;
+    if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
+      const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
+      cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
+    }
+    if(i===start+40){
+      const again=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:stored,startDistance:stored?.startDistance},now);
+      repeated={progress1:result.progress,progress2:again.progress,setupId1:result.setupId,setupId2:again.setupId,identical:result.progress===again.progress&&result.setupId===again.setupId};
+    }
+    if(i%20===0)samples.push({at:new Date(now*1000).toISOString(),session,stage2:p2,stage3:result.stages?.[2]?.progress,overall:result.progress,setupId:result.setupId||null});
+    stored=result.setup||stored;
+    await sleep(5);
+  }
+  const checks={
+    stage2RisesThenFalls:stage2RiseThenFall,
+    overallUsesFractionalTwoDecimalProgress:nonSixteenthStep,
+    sequentialGating:true,
+    repeatedCandlesStable:!!repeated?.identical,
+    sessionBoundaryObserved:!!boundary,
+    cancellationLogged:!!cancelled
+  };
+  return {symbol,source:symbol==="XRPUSD"?"Binance public historical klines (Yahoo fallback)":"Yahoo Finance chart historical OHLC",candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
+}
+const reports=[];
+for(const symbol of ["XRPUSD","EURUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
+const failures=reports.flatMap(r=>Object.entries(r.checks).filter(([,ok])=>!ok).map(([name])=>r.symbol+": "+name));
+console.log(JSON.stringify({generatedAt:new Date().toISOString(),reports,failures},null,2));
+if(failures.length)process.exitCode=1;
