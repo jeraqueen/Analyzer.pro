@@ -447,9 +447,12 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
-      const stub=await scannerObjectState(env,symbol);
+      // Live analysis must not depend on Durable Objects storage availability.
+      // If storage is unavailable/exhausted, scan with an empty ephemeral state.
+      let stub=null;
+      try{stub=await scannerObjectState(env,symbol)}catch{}
       let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
-      try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}
+      if(stub){try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}}
       const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
       if(previous&&previous.session!==session){
@@ -468,7 +471,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           previous.history=history;setups[activeId]=previous;delete setups.__active;
         }
         const paused={symbol,direction:"WAIT",status:"PAUSED",session,mode,reason:session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · no candle scan performed",progress:0,completedStages:0,stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scanning is disabled for this session.",timeframe:""})),setupId:previous?.id||null,history:previous?.history||[]};
-        await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
+        if(stub){try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}catch{}}
         return paused;
       }
       const errors={};
@@ -517,8 +520,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       result.history=result.setupId?(setups[result.setupId]?.history||[]):[];
       result.journalCount=journal.length;
       if(Object.keys(errors).length){result.providerErrors=errors;if(result.status==="FEED DELAYED")result.reason=(result.reason||"Feed delayed")+". Provider details: "+Object.entries(errors).map(([tf,msg])=>tf+" "+String(msg).slice(0,110)).join(" | ");}
-      try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}
-      catch(e){result.statePersistenceError=String(e?.message||e)}
+      if(stub){try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}
+      catch(e){result.statePersistenceError=String(e?.message||e)}}else{result.statePersistenceError="Durable Object storage unavailable; live scan ran without persisted history."}
       return result;
     }));
     results.push(...batch);
