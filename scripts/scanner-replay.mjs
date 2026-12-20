@@ -17,10 +17,16 @@ async function yahoo(symbol, interval, range) {
   }).filter(Boolean);
 }
 async function binance(symbol, interval) {
-  const url = "https://api.binance.com/api/v3/klines?symbol="+binanceSymbols[symbol]+"&interval="+interval+"&limit=500";
-  const response = await fetch(url, { headers: { "Accept": "application/json" } });
-  if (!response.ok) throw new Error("Binance HTTP "+response.status+" for "+symbol+" "+interval);
-  const rows=await response.json();
+  const base="https://api.binance.com/api/v3/klines?symbol="+binanceSymbols[symbol]+"&interval="+interval;
+  const first=await fetch(base+"&limit=1000",{headers:{"Accept":"application/json"}});
+  if(!first.ok)throw new Error("Binance HTTP "+first.status+" for "+symbol+" "+interval);
+  const newest=await first.json();
+  let rows=newest;
+  if(interval==="1m"&&newest.length){
+    const endTime=Number(newest[0][0])-1;
+    const olderResponse=await fetch(base+"&endTime="+endTime+"&limit=1000",{headers:{"Accept":"application/json"}});
+    if(olderResponse.ok)rows=[...(await olderResponse.json()),...newest];
+  }
   return rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
 }
 function resample4h(bars) {
