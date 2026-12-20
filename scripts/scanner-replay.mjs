@@ -87,7 +87,11 @@ async function replay(symbol) {
         else if(stage2Phase===1&&p2<stage2Previous){stage2Phase=2;stage2Sequence.push(row());}
         else if(stage2Phase===2&&p2>stage2Previous){
           stage2Sequence.push(row());
-          stage2RiseFallRise={setupId:result.setupId,sequence:stage2Sequence.slice()};
+          const values=stage2Sequence.map(x=>Number(x.stageFractions[1].percent));
+          let peak=1;while(peak+1<values.length&&values[peak+1]>=values[peak])peak++;
+          let low=peak+1;while(low+1<values.length&&values[low+1]<=values[low])low++;
+          const riseAgain=low+1;
+          stage2RiseFallRise={setupId:result.setupId,observations:stage2Sequence.length,keyRows:[stage2Sequence[0],stage2Sequence[peak],stage2Sequence[low],stage2Sequence[riseAgain]]};
         }
         else if(stage2Phase===1&&p2===stage2Previous){} 
         else if(stage2Phase===2&&p2===stage2Previous){}
