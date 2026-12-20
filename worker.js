@@ -270,7 +270,7 @@ async function handleSixStageSignals(env) {
         previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
         setups[activeId]=previous;delete setups.__active;previous=null;
       }
-      const mode=session==="Dead zone"?"OFF":(state.modes?.[session]||DEFAULT_MODES[session]||"OFF");
+      const effectiveModes=env.SCANNER_FORCE_PAPER==="true"?{Asian:"PAPER",London:"PAPER","New York":"PAPER"}:{...DEFAULT_MODES,...state.modes};\n      const mode=session==="Dead zone"?"OFF":(effectiveModes[session]||"OFF");
       if(session==="Dead zone"||mode==="OFF"){
         if(previous){
           previous.status="PAUSED";
@@ -293,7 +293,7 @@ async function handleSixStageSignals(env) {
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const candles=Object.fromEntries(loaded);
-      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      const result=evaluateSixStage(symbol,candles,{modes:effectiveModes,activeSetup:previous,startDistance:previous?.startDistance},now);
       const imminentNews=scannerNewsEvent(symbol,newsEvents,now);
       if(imminentNews){
         const newsReason="Blocked by imminent high-impact "+imminentNews.currency+" news: "+imminentNews.title+" · "+imminentNews.date;
@@ -353,9 +353,9 @@ async function handleScannerMode(request,env){
     const symbol=new URL(request.url).searchParams.get("symbol")||"EURUSD";
     if(!SCAN_SYMBOLS.has(symbol))return Response.json({error:"Unsupported symbol."},{status:400});
     const stub=await scannerObjectState(env,symbol),state=await(await stub.fetch("https://scanner-state/state")).json();
-    return Response.json({symbol,modes:{...DEFAULT_MODES,...state.modes}},{headers:{"Cache-Control":"no-store"}});
+    return Response.json({symbol,modes:env.SCANNER_FORCE_PAPER==="true"?{Asian:"PAPER",London:"PAPER","New York":"PAPER"}:{...DEFAULT_MODES,...state.modes},forcedPaper:env.SCANNER_FORCE_PAPER==="true"},{headers:{"Cache-Control":"no-store"}});
   }
-  const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();
+  const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();\n  if(env.SCANNER_FORCE_PAPER==="true")return Response.json({ok:true,forcedPaper:true,mode:"PAPER",message:"Staging forces every session to PAPER."},{headers:{"Cache-Control":"no-store"}});
   if((symbol!=="ALL"&&!SCAN_SYMBOLS.has(symbol))||!["Asian","London","New York"].includes(session)||!["OFF","PAPER","LIVE"].includes(mode))return Response.json({error:"Invalid symbol, session or mode."},{status:400});
   const targets=symbol==="ALL"?[...SCAN_SYMBOLS]:[symbol],updated=[];
   for(const target of targets){
