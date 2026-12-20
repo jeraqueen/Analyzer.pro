@@ -226,10 +226,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const sweepProgress = sweep ? sweep.score : 0;
     stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Waiting for penetration and a candle close back inside the pool.", "M5");
   }
-  const confirmedSweep = stages[2].confirmed ? sweep : null;
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
   if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
-  const shift = confirmedSweep && !sweepInvalidated ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
+  const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
+  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
   else stages[3] = stage(STAGE_NAMES[3], shift?.score || 0, !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Waiting for M5 close beyond break level with displacement and FVG.", "M5");
   const confirmedShift = stages[3].confirmed ? shift : null;
