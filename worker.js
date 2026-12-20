@@ -466,4 +466,4 @@ export default {
   }
 };
 
-// Deployment trigger: publish the already-committed SMC progress correction.
+// Feature-branch validation only; production deployment requires explicit approval.
