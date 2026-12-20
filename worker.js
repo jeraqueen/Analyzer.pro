@@ -447,6 +447,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
+      try{
       // Live analysis must not depend on Durable Objects storage availability.
       // If storage is unavailable/exhausted, scan with an empty ephemeral state.
       let stub=null;
@@ -523,6 +524,10 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(stub){try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}
       catch(e){result.statePersistenceError=String(e?.message||e)}}else{result.statePersistenceError="Durable Object storage unavailable; live scan ran without persisted history."}
       return result;
+      }catch(error){
+        const message=String(error?.message||error||"Unknown scanner error").slice(0,500);
+        return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session,mode:session==="Dead zone"?"OFF":"LIVE",reason:"Symbol scan failed safely: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scan could not complete for this symbol.",timeframe:""})),planReady:false,plan:null,generatedAt:now};
+      }
     }));
     results.push(...batch);
   }
