@@ -234,8 +234,6 @@ const prompt = [
 
 function sigCandles(raw){const a=Array.isArray(raw)?raw:(raw?.candles||raw?.data||raw?.result||raw?.ohlc||raw?.bars||[]);return a.map(x=>{const o=Number(x.open??x.o),h=Number(x.high??x.h),l=Number(x.low??x.l),c=Number(x.close??x.c);const rv=Number(x.volume??x.vol),tv=Number(x.tickVolume??x.tick_volume);const v=Number.isFinite(rv)&&rv>0?rv:(Number.isFinite(tv)&&tv>0?tv:null);const rawTime=x.timestamp??x.time??x.openTime??x.open_time;const numericTime=typeof rawTime==="number"||(typeof rawTime==="string"&&rawTime.trim()!==""&&Number.isFinite(Number(rawTime)));let t=numericTime?Number(rawTime):Date.parse(rawTime)/1000;if(Number.isFinite(t)&&t>1e12)t=Math.floor(t/1000);return [o,h,l,c].every(Number.isFinite)&&[o,h,l,c].every(v=>v>0)&&Number.isFinite(t)&&t>0&&h>=Math.max(o,c)&&l<=Math.min(o,c)&&h>=l?{open:o,high:h,low:l,close:c,volume:v,volumeKind:Number.isFinite(rv)&&rv>0?"real":"tick",time:Math.floor(t)}:null}).filter(Boolean).sort((x,y)=>x.time-y.time)}
 
-function sigFmt(x){return Number.isFinite(x)?x.toFixed(5):"—"}
-
 async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
 }
