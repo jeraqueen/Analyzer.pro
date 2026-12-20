@@ -44,7 +44,7 @@ async function loadSymbol(symbol) {
     const interval=tf==="4h"?"1h":tf,range=tf==="1m"?"5d":tf==="5m"||tf==="15m"?"60d":tf==="4h"?"1mo":"1y";
     let bars=await yahoo(yahooSymbol,interval,range);
     if(tf==="4h")bars=resample4h(bars);
-    data[tf]=bars.slice(-500);
+    data[tf]=bars.slice(tf==="1m"?-2000:-500);
   }
   for(const tf of intervals)if(!data[tf]||data[tf].length<25)throw new Error(symbol+" "+tf+" insufficient real provider candles: "+(data[tf]?.length||0));
   return data;
