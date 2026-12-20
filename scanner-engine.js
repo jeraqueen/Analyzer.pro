@@ -162,12 +162,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
   if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
-  const atr5 = atrOf(m5), pools = makePools(d, price, nowSeconds);
+  const atr5 = atrOf(m5), atr15 = atrOf(m15), pools = makePools(d, price, nowSeconds);
   const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
   const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
-  if (session === "Asian" && asianHigh && asianLow && asianHigh.price - asianLow.price < atr5 * profile.minRangeATR) {
-    stages[1] = stage(STAGE_NAMES[1], 0, false, "Blocked · Asian range width is below the profile minimum ATR multiple.", "M15");
-    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Low-volatility Asian range · width below " + profile.minRangeATR + " ATR.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  const rangeBars = session === "Asian" ? [] : m15.slice(-20);
+  const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
+  if (rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR) {
+    stages[1] = stage(STAGE_NAMES[1], 0, false, "Blocked · active session range width is below the profile minimum ATR multiple.", "M15");
+    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Low-volatility " + session + " range · width below " + profile.minRangeATR + " ATR.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  }
+  if (session === "Asian" && !asianHigh && new Date(nowSeconds*1000).getUTCHours() < profile.developingAsianMinHours) {
+    stages[1] = stage(STAGE_NAMES[1], 0, false, "Waiting for " + profile.developingAsianMinHours + " hours of developing Asian range.", "M15");
+    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Asian internal liquidity is not tradable until the configured minimum range age.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   }
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const side = direction === "BUY" ? "LOW" : "HIGH";
