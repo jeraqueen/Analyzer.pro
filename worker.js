@@ -286,7 +286,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const candles=Object.fromEntries(loaded);
-      const result=evaluateSixStage(symbol,candles,{modes:effectiveModes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
       result.feedDiagnostics=Object.fromEntries(Object.entries(errors).map(([tf,message])=>[tf,String(message).slice(0,500)]));
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
       result.spread={available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
