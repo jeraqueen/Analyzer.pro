@@ -55,7 +55,7 @@ function assertGating(result) {
 }
 async function replay(symbol) {
   const data=await loadSymbol(symbol);
-  const one=data["1m"],start=Math.max(25,one.length-360);
+  const one=data["1m"],start=Math.max(25,one.length-1800);
   let stored=null,lastSession=null,stage2Peak=null,stage2RiseThenFall=false,nonSixteenthStep=false,repeated=null,boundary=null,cancelled=null;
   const samples=[];
   for(let i=start;i<one.length;i++){
