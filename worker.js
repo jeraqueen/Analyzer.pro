@@ -240,7 +240,7 @@ async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
 }
 function scannerNewsEvent(symbol,events,now) {
-  const currencies=symbol.length===6?[symbol.slice(0,3),symbol.slice(3,6)]:(symbol.endsWith("USD")?["USD"]:[]);
+  const currencies=symbol.length===6?[symbol.slice(0,3),symbol.slice(3,6)]:(["US30","US500","DXY","USOIL"].includes(symbol)?["USD"]:[]);
   return (events||[]).find(event=>{
     if(event.impact!=="High"||!currencies.includes(String(event.currency||"").toUpperCase()))return false;
     const t=Date.parse(event.date);
