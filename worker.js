@@ -109,7 +109,8 @@ function renderGeminiChart(target,chartData){
  const chartEnd=L+(R-L)*.68;
  const pathPlan=plan||preview;
  if(activeLiquidity){
-  const buy=(chartData.structure?.direction||pathPlan?.direction||activeLiquidity.side==="LOW"?"BUY":"SELL")==="BUY";
+  const pathDirection=chartData.structure?.direction||pathPlan?.direction||(String(activeLiquidity.side).toUpperCase()==="LOW"?"BUY":"SELL");
+  const buy=pathDirection==="BUY";
   const target=pathPlan?Number(pathPlan.takeProfit):Number(references.find(x=>String(x.side).toUpperCase()===(buy?"HIGH":"LOW"))?.price);
   const sweepPrice=chartData.sweep?Number(chartData.sweep.extreme):Number(activeLiquidity.price);
   const breakPrice=chartData.structure?Number(chartData.structure.breakLevel):null;
@@ -208,7 +209,8 @@ async function handleChat(request, env) {
       const structure=suppliedSnapshot?.stages?.[3]?.confirmed&&rawShift?.confirmed&&Number.isFinite(Number(rawShift.breakLevel))?{breakLevel:Number(rawShift.breakLevel),fvg:rawShift.fvg&&Number.isFinite(Number(rawShift.fvg.low))&&Number.isFinite(Number(rawShift.fvg.high))?{low:Number(rawShift.fvg.low),high:Number(rawShift.fvg.high)}:null}:null;
       const direction=["BUY","SELL"].includes(String(suppliedSnapshot?.setupDirection||suppliedSnapshot?.direction||"").toUpperCase())?String(suppliedSnapshot.setupDirection||suppliedSnapshot.direction).toUpperCase():null;
       const bars=oneMinute?.bars||[],ranges=bars.slice(-14).map(x=>Math.max(Number(x.high)-Number(x.low),Math.abs(Number(x.high)-Number(x.close)),Math.abs(Number(x.low)-Number(x.close)))).filter(Number.isFinite),buffer=ranges.length?ranges.reduce((a,b)=>a+b,0)/ranges.length*.08:0;
-      const target=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))).sort((a,b)=>Math.abs(Number(a.price)-Number(b.price)) - Math.abs(Number(b.price)-Number(bars.at(-1).close)))[0]:null;
+      const current=Number(bars.at(-1).close);
+      const target=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>current:Number(x.price)<current)).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current))[0]:null;
       const stageFourPreview=structure&&rawSweep&&target?{direction,entry:Number(structure.breakLevel),stopLoss:direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer,takeProfit:Number(target.price),label:"STRUCTURE PREVIEW · NOT ENTRY CONFIRMED"}:null;
       chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,bars,activeLiquidity,referenceLevels,sweep:rawSweep,structure,stageFourPreview,plan:cleanPlan}:null;
     }
