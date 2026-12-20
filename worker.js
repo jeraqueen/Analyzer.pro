@@ -266,6 +266,36 @@ function scannerNewsEvent(symbol,events,now) {
     return Number.isFinite(t)&&t>=now*1000-5*60*1000&&t<=now*1000+30*60*1000;
   })||null;
 }
+function preserveConfirmedStageHistory(result, previous) {
+  if (!previous || !Array.isArray(previous.lockedStages) || !previous.lockedStages.length || !Array.isArray(result.stages)) return;
+  const stages = result.stages.slice();
+  const invalidated = stages.find(x => String(x?.detail || "").includes("INVALIDATED"));
+  for (let i = 0; i < 6; i++) {
+    const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
+    if (!locked?.confirmed) continue;
+    if (invalidated && String(stages[i]?.detail || "").includes("INVALIDATED")) {
+      stages[i] = { ...locked, progress: 100, confirmed: true, status: "CONFIRMED",
+        detail: String(locked.detail || "Previously confirmed.") + " · Historical confirmation retained; later price action invalidated this setup." };
+    } else {
+      stages[i] = { ...locked };
+    }
+  }
+  result.stages = stages;
+  const progress = calculateProgress(stages);
+  result.completedStages = progress.completedStages;
+  result.progress = progress.progress;
+  result.setupId = result.setupId || previous.id || null;
+  if (invalidated) result.setupInvalidated = invalidated.detail;
+  if (result.setup) {
+    const byIndex = new Map((result.setup.lockedStages || []).map(x => [Number(x.index), x]));
+    for (let i = 0; i < 6; i++) {
+      const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
+      if (locked?.confirmed) byIndex.set(i, { index: i, ...locked });
+    }
+    result.setup.lockedStages = [...byIndex.values()].sort((a,b) => a.index-b.index);
+    result.setup.lastProgress = result.progress;
+  }
+}
 function recalculateWorkerProgress(result) {
   const calculated=calculateProgress(result.stages);
   result.completedStages=calculated.completedStages;
@@ -317,6 +347,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
       const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      preserveConfirmedStageHistory(result, previous);
       result.feedDiagnostics=Object.fromEntries(Object.entries(errors).map(([tf,message])=>[tf,String(message).slice(0,500)]));
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
       result.spread={available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
@@ -334,7 +365,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         if(!last||last.type!=="PAUSED"||last.reason!==reason)history.push({type:"PAUSED",reason,at:now});
         previous.history=history;previous.status="PAUSED";setups[previous.id]=previous;
       }
-      const invalidStage=(result.stages||[]).find(x=>String(x.detail||"").includes("INVALIDATED"));
+      const invalidStage=(result.stages||[]).find(x=>String(x.detail||"").includes("INVALIDATED")) || (result.setupInvalidated ? {detail:result.setupInvalidated} : null);
       if(invalidStage&&result.setupId){
         const id=result.setupId,record=setups[id]||previous||{id,symbol,session:result.session};
         record.status="CANCELLED";
