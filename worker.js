@@ -349,7 +349,8 @@ async function handleSixStageSignals(env) {
     }
   }
   results.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0));
-  return Response.json({ok:true,provider:"Existing live candle providers · fresh scan",timestamp:new Date(now*1000).toISOString(),total:results.length,available:results.filter(x=>x.status!=="FEED DELAYED").length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
+  for(const result of results){result.feedAvailable=result.status!=="FEED DELAYED";result.generatedAt=now;}
+  return Response.json({ok:true,provider:"Free multi-provider candle scanner · fresh six-stage Worker scan",symbols:results.length,generatedAt:now,timestamp:new Date(now*1000).toISOString(),timeframes:["1m","5m","15m"],contextTimeframes:["4h","1d"],total:results.length,available:results.filter(x=>x.feedAvailable).length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
 }
 async function handleScannerMode(request,env){
   if(request.method==="GET"){
