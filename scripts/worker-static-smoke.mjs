@@ -14,6 +14,8 @@ const required=[
 ];
 for(const route of required)assert.ok(worker.includes(route),"Existing route missing: "+route);
 assert.ok(worker.includes("CTRADER_KV"),"Existing cTrader KV integration was removed.");
+assert.ok(worker.includes("SPREAD: N/A (no bid/ask feed)"),"Market Page must explicitly show unavailable spread data.");
+assert.ok(worker.includes("SCANNER_FORCE_PAPER"),"Staging PAPER lock is missing.");
 assert.ok(worker.includes('fetch("/api/signals?fresh=1"'),"Browser must render the Worker scanner endpoint.");
 assert.ok(!worker.includes("function sigSMC"),"Duplicate browser/server SMC calculator remains.");
 assert.ok(!worker.includes("four-stage")&&!worker.includes("eight-stage"),"Legacy stage model remains in the app.");
