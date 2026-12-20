@@ -91,10 +91,10 @@ async function replay(symbol) {
       const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
       cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
     }
-    if(!repeated&&result.setupId&&result.setup&&result.progress>0){
+    if(!repeated&&result.setupId&&result.setup?.sweepTime&&result.progress>0){
       const sameStored={...result.setup};
       const again=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:sameStored,startDistance:sameStored.startDistance},now);
-      repeated={progress1:result.progress,progress2:again.progress,setupId1:result.setupId,setupId2:again.setupId,identical:result.progress===again.progress&&result.setupId===again.setupId};
+      repeated={progress1:result.progress,progress2:again.progress,setupId1:result.setupId,setupId2:again.setupId,sweepTime1:result.setup.sweepTime,sweepTime2:again.setup?.sweepTime,identical:result.progress===again.progress&&result.setupId===again.setupId&&result.setup.sweepTime===again.setup?.sweepTime};
     }
     if(i%20===0)samples.push({at:new Date(now*1000).toISOString(),session,stage2:p2,stage3:result.stages?.[2]?.progress,overall:result.progress,setupId:result.setupId||null});
     stored=result.setup||stored;
