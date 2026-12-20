@@ -21,6 +21,8 @@ jobs:
         run: node scripts/worker-static-smoke.mjs
       - name: Build Worker and validate Wrangler Durable Object binding (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/analyzer-pro-dry-run
+      - name: Build isolated staging Worker with forced PAPER and separate SQLite migration (dry run only)
+        run: npx --yes wrangler@4 deploy --config wrangler.staging.jsonc --dry-run --outdir /tmp/analyzer-pro-staging-dry-run
       - name: Upload replay report
         if: always()
         uses: actions/upload-artifact@v4
