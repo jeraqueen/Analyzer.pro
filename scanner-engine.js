@@ -201,9 +201,6 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? ranked.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
   const chosen = priorPool || ranked[0];
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
-  const prior = stored?.activeSetup || {};
-  const samePool = prior.poolLabel === chosen.label && Math.abs(Number(prior.poolPrice) - chosen.price) <= Math.max(atr5 * 0.1, 1e-9) && prior.session === session;
-  const approachProgress = samePool ? chosen.proximity : chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
   stages[1] = stage(STAGE_NAMES[1], approachProgress, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
