@@ -102,6 +102,7 @@ async function replay(symbol) {
 }
 const reports=[];
 for(const symbol of ["XRPUSD","EURUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
-const failures=reports.flatMap(r=>Object.entries(r.checks).filter(([,ok])=>!ok).map(([name])=>r.symbol+": "+name));
-console.log(JSON.stringify({generatedAt:new Date().toISOString(),reports,failures},null,2));
-if(failures.length)process.exitCode=1;
+const report={generatedAt:new Date().toISOString(),reports,failures:reports.flatMap(r=>Object.entries(r.checks).filter(([,ok])=>!ok).map(([name])=>r.symbol+": "+name))};
+await writeFile("scanner-replay-report.json",JSON.stringify(report,null,2));
+console.log(JSON.stringify(report,null,2));
+if(report.failures.length)process.exitCode=1;
