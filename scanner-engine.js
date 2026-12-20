@@ -47,9 +47,11 @@ function makePools(d, price, now) {
   const m15 = d["15m"] || [], m5 = d["5m"] || [], daily = d["1d"] || [];
   const day = utcDay(now), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
   if (priorDays.length) {
-    const prev = daily.filter(x => utcDay(x.time) === priorDays.at(-1));
-    add("Previous day high · PDH", "HIGH", Math.max(...prev.map(x => x.high)), prev, 1);
-    add("Previous day low · PDL", "LOW", Math.min(...prev.map(x => x.low)), prev, 1);
+    const prevDay=priorDays.at(-1),prev=daily.filter(x=>utcDay(x.time)===prevDay),intraday=m5.filter(x=>utcDay(x.time)===prevDay);
+    const highBar=intraday.length?intraday.reduce((a,b)=>b.high>a.high?b:a):prev[0];
+    const lowBar=intraday.length?intraday.reduce((a,b)=>b.low<a.low?b:a):prev[0];
+    add("Previous day high · PDH", "HIGH", highBar.high, [highBar], 1);
+    add("Previous day low · PDL", "LOW", lowBar.low, [lowBar], 1);
   }
   if (daily.length > 8) {
     const prior = daily.filter(x => x.time < now - 6 * 86400);
