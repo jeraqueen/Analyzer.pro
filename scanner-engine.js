@@ -39,6 +39,14 @@ const stage = (name, progress, confirmed, detail, timeframe) => ({
   confirmed: !!confirmed, status: confirmed ? "CONFIRMED" : progress > 0 ? "BUILDING" : "WAITING",
   detail, timeframe
 });
+export function calculateProgress(stages) {
+  let completedStages=0,currentFraction=0;
+  for(let i=0;i<6;i++){
+    if(stages[i]?.confirmed)completedStages++;
+    else{currentFraction=clamp((Number(stages[i]?.progress)||0)/100);break;}
+  }
+  return {completedStages,progress:Number(((100/6)*(completedStages+currentFraction)).toFixed(2))};
+}
 const utcSessionBars = (bars, day, start, end) => (bars || []).filter(x => utcDay(x.time) === day && new Date(x.time * 1000).getUTCHours() >= start && new Date(x.time * 1000).getUTCHours() < end);
 function makePools(d, price, now) {
   const pools = [], add = (label, side, value, bars, quality, formedAtOverride) => {
@@ -261,13 +269,9 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   for (let i = 1; i < 6; i++) {
     if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
   }
-  let completed = 0, currentFraction = 0;
-  for (let i = 0; i < 6; i++) {
-    if (stages[i].confirmed) completed++;
-    else { currentFraction = stages[i].progress / 100; break; }
-  }
-  const progress = Number(((100 / 6) * (completed + currentFraction)).toFixed(2));
-  const completedStages = completed;
+  const calculatedProgress=calculateProgress(stages);
+  const completed=calculatedProgress.completedStages,progress=calculatedProgress.progress;
+  const completedStages=completed;
   const setupId = confirmedSweep ? [symbol, direction, chosen.price.toFixed(8), confirmedSweep.candle.time, session].join("|") : (prior.id || [symbol, direction, chosen.price.toFixed(8), "pending", session].join("|"));
   const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, startDistance, sweepExtreme: confirmedSweep?.extreme || prior.sweepExtreme || null, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
   const grade = stages[5].confirmed ? "A" : stages[3].confirmed ? "B" : "C";
