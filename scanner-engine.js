@@ -212,7 +212,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const grade = stages[2].confirmed && stages[3].confirmed && stages[5].confirmed ? "A" : stages[2].confirmed && stages[3].confirmed ? "B" : "C";
   return {
     symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
-    session, mode, grade, profile, progress, stages, planReady: !!plan, plan,
+    session, mode, grade, profile, progress, completedStages, alertEligible, stages, planReady: !!plan, plan,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
     liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,12).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
     sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
