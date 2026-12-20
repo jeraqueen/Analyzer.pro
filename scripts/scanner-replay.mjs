@@ -73,9 +73,9 @@ async function replay(symbol) {
     assertGating(result);
     const p2=Number(result.stages?.[1]?.progress)||0;
     if(!result.stages?.[1]?.confirmed){
-      if(stage2Peak===null)stage2Peak=p2;
-      else if(p2>stage2Peak)stage2Peak=p2;
-      else if(stage2Peak-p2>=0.01&&stage2Peak>p2)stage2RiseThenFall=true;
+      if(stage2Previous!==null&&p2>stage2Previous)stage2HadRise=true;
+      if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous)stage2RiseThenFall=true;
+      stage2Previous=p2;
     }
     if(samples.length&&Math.abs(result.progress-samples.at(-1).progress)>0.01&&Math.abs(Math.abs(result.progress-samples.at(-1).progress)-16.67)>0.02)nonSixteenthStep=true;
     if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
