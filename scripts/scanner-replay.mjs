@@ -95,6 +95,7 @@ async function replay(symbol) {
     if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02){
       nonSixteenthStep=true;if(fractionalSteps.length<5)fractionalSteps.push({from:Number(lastOverall).toFixed(2)+"%",to:Number(result.progress).toFixed(2)+"%"});
     }
+    if(Math.abs(result.progress/(100/6)-Math.round(result.progress/(100/6)))>0.002&&progressExamples.length<6){nonSixteenthStep=true;progressExamples.push({timestamp:new Date(now*1000).toISOString(),price:result.lastPrice,overall:Number(result.progress).toFixed(2)+"%",stageFractions:result.stages.map(x=>({stage:x.name,percent:Number(x.progress).toFixed(2),confirmed:!!x.confirmed})),setupId:result.setupId||null});}
     lastOverall=result.progress;
     for(let n=1;n<6;n++)if(!result.stages[n-1].confirmed&&result.stages[n].progress===0&&!gatingExample)gatingExample={stageWaiting:n+1,previousStage:n,previousProgress:result.stages[n-1].progress,nextProgress:result.stages[n].progress};
     if(result.stages?.some(x=>String(x.detail||"").includes("INVALIDATED"))&&!cancelled){
