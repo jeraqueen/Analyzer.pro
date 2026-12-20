@@ -1,34 +1,33 @@
-# Analyzer.pro — Market Compass FX Lab
+# Analyzer Pro
+
+## The only supported app
+
+Analyzer Pro has one supported interface: the **black-and-red Updates app** served by the Cloudflare Worker at:
+
+`https://analyzer-pro.fx77.workers.dev/api/home`
+
+Use that route as the single canonical app entry point. The Worker also serves its matching PWA manifest, icon, market-data endpoints, scanner, calendar, Gemini assistant, and cTrader connection endpoints under `/api/`.
+
+The root URL and `/index.html` redirect to the canonical red app route. Legacy standalone dashboards, old Pages frontend files, and the old Pages analysis function have been removed from this repository. Do not restore or deploy a second frontend.
 
 ## Current architecture
 
-- `index.html`: screenshot workspace, risk calculator, CSV research backtest, and local journal.
-- `worker.js`: Cloudflare Worker route for `/api/analyze`. It forwards H4/H1/M15/M5 screenshots to Google Gemini using a server-side secret. The browser never receives the provider API key.
-- `public/index.html`: static site served by the Worker assets binding. This is the live frontend for the current `wrangler.jsonc` configuration.
-- `functions/api/analyze.js`: legacy Cloudflare Pages Function copy; it is not used by the current Worker deployment and should not be used to configure the live `workers.dev` site.
-- The app supports AUD/USD and XAU/USD research. Gold contract/pip specifications must be confirmed with your broker.
+- `worker.js`: the single active application and API implementation. The black-and-red app HTML is served at `/api/home`.
+- `wrangler.jsonc`: deploys the `analyzer-pro` Cloudflare Worker and retains the required static-assets binding directory.
+- `public/`: intentionally contains no legacy frontend. Keep the directory available for Wrangler's assets configuration; do not add a second `index.html`.
+- `mt5-bot/`: separate MT5 bot source and test files.
+- `research/`: strategy research notes.
 
-## Free-only AI setup
+## Deployment
 
-This project is configured to use the **Google Gemini API free tier** for testing instead of OpenAI. Free access has usage limits and model availability can change. Do not enable paid billing or upgrade the project if you want to spend nothing. When a free limit is reached, wait for the limit to reset rather than upgrading.
+Push changes to `main` to run the GitHub Actions deployment workflow. It validates `worker.js` and checks that the canonical red app routes are present before deploying the Worker.
 
-1. The current live address (`analyzer-pro.fx77.workers.dev`) is a **Cloudflare Worker deployment**, not a Pages Functions deployment. The repository's `wrangler.jsonc` sets `main` to `worker.js` and static assets to `public/`. Configure secrets on the `analyzer-pro` Worker itself, not on a separate Pages project.
-2. Open Google AI Studio and create a Gemini API key: https://aistudio.google.com/app/apikey . Choose the free option. Do **not** set up Cloud Billing or upgrade to a paid tier.
-3. In Cloudflare Dashboard → **Workers & Pages** → **analyzer-pro** Worker → **Settings → Variables and Secrets**, add an encrypted secret named `GEMINI_API_KEY` and paste the key from AI Studio.
-4. Add a second encrypted secret named `ANALYZER_ACCESS_TOKEN`. Create a long, unique random token (at least 32 random characters) using a password manager or secure random generator. Do not reuse your Gemini key or a normal password. If a token was previously shared in a chat or public place, generate a new one.
-5. Optionally add a non-secret variable named `GEMINI_MODEL` to override the default `gemini-3.1-flash-lite`. Leave it unset for the default model.
-6. Save the secrets and deploy the Worker changes if Cloudflare prompts you.
-7. Open the deployed website → **Settings & Backup**. The endpoint defaults to `/api/analyze`. Paste the same `ANALYZER_ACCESS_TOKEN` value into **Private analysis access token**, then tap **Save connection**.
-8. Tap **Check backend readiness**. It should report that the backend is ready. This check does not send chart images or use AI quota. Then upload readable screenshots for H4, H1, M15 and M5 (at least one is required) and tap **Ask configured AI backend**.
-9. If Gemini says a quota or rate limit has been reached, stop testing and wait for it to reset. Do not enable billing; the endpoint should return an error instead of switching to a paid provider.
+Keep the existing Cloudflare Worker and its bindings. Do not create another Worker, Pages project, or parallel app deployment for the abandoned interface.
 
-The endpoint checks its own origin and requires the private access token for AI analysis. This is an extra safeguard, not a replacement for Cloudflare Access if you want to restrict who can open the website. Do not put `GEMINI_API_KEY` in HTML, GitHub, or the website settings.
+## Free-only operating constraint
 
-## Important safety and research notes
+Keep the project on free services and free API tiers where available. Do not introduce subscriptions, paid market-data feeds, paid APIs, paid VPS services, or recurring infrastructure costs without explicit approval.
 
-- On the Gemini free tier, Google may use submitted content to improve its products; avoid uploading personal or confidential information. Check the current Google AI Studio terms and limits before use.
-- Screenshot interpretation is fallible. Verify every proposed price against the live broker chart; the analyzer does not execute trades or guarantee outcomes.
-- Live news, spreads, and prices are not checked by the screenshot endpoint. Check an economic calendar and the broker's live market data separately.
-- Risk sizing needs the broker's correct contract size, pip/point value, account currency conversion, spread, commission, and slippage. XAU/USD must not use a forex pair's pip assumptions.
-- The CSV backtester is a simplified EMA crossover example, not a validation of the screenshot-based discretionary strategy. It omits several live-market details and should not be treated as proof of profitability.
-- The journal and settings are browser-local unless you export a backup; clearing browser storage can erase them.
+## Trading safety
+
+Analyzer Pro is an analysis aid, not a guarantee of profitable trades. Verify prices, spreads, contract specifications, and risk before acting. Never treat a generated signal as a guaranteed instruction to trade.
