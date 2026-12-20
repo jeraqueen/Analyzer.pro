@@ -156,21 +156,25 @@ function findSweep(bars, pool, direction, fromTime, atr) {
   return latestSweep;
 }
 function findShift(bars, sweep, direction, atr, threshold) {
-  if (!sweep) return null;
+  if (!sweep || !atr) return null;
   const before = bars.filter(x => x.time < sweep.candle.time).slice(-12);
+  if (!before.length) return null;
   const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
   const after = bars.filter(x => x.time > sweep.candle.time);
+  const probes = after.length ? after : [bars.at(-1)].filter(Boolean);
   let candidate = null;
-  for (const c of after) {
+  for (const c of probes) {
     const displacement = Math.abs(c.close - c.open);
     const validClose = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
     const bodyScore = clamp(displacement / Math.max(atr * threshold, 1e-9));
     const prior = bars[bars.indexOf(c) - 2];
     const fvg = prior && (direction === "BUY" ? c.low > prior.high : c.high < prior.low);
-    const ratio = (direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close) / Math.max(Math.abs(breakLevel - sweep.extreme), 1e-9);
-    const score = 0.60 * clamp(ratio) + 0.25 * bodyScore + 0.15 * (fvg ? 1 : 0);
+    const advance = direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close;
+    const directionalProgress = clamp(advance / Math.max(atr * 2, 1e-9));
+    const breakProximity = clamp(1 - Math.abs(breakLevel - c.close) / Math.max(atr * 5, 1e-9));
+    const score = 0.35 * breakProximity + 0.30 * directionalProgress + 0.25 * bodyScore + 0.10 * (fvg ? 1 : 0);
     if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score, confirmed: true };
-    if (validClose || displacement > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
+    if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
   return candidate;
 }
@@ -238,8 +242,14 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
   } else {
-    const sweepProgress = sweep ? sweep.score : 0;
-    stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Waiting for penetration and a candle close back inside the pool.", "M5");
+    const lastM5=m5.at(-1);
+    const distanceToPool=Math.abs(price-chosen.price);
+    const approachProgress=clamp(1-distanceToPool/Math.max(atr5*2,1e-9));
+    const penetration=lastM5?(direction==="BUY"?Math.max(0,chosen.price-lastM5.low):Math.max(0,lastM5.high-chosen.price)):0;
+    const penetrationProgress=clamp(penetration/Math.max(atr5*0.5,1e-9));
+    const reclaimed=lastM5&&(direction==="BUY"?lastM5.close>chosen.price:lastM5.close<chosen.price);
+    const sweepProgress=sweep?sweep.score:(0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
+    stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Sweep development · approach " + round2(approachProgress) + "% · penetration " + round2(penetrationProgress) + "% · waiting for a valid reclaim close.", "M5");
   }
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
   if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
