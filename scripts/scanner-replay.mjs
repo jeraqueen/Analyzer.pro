@@ -63,7 +63,8 @@ function assertGating(result) {
 async function replay(symbol) {
   const data=await loadSymbol(symbol),source=data.__source;
   const one=data["1m"],start=Math.max(25,one.length-1800);
-  let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,stage2RiseFall=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null;\n  const fractionalSteps=[];
+  let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,stage2RiseFall=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null;
+  const fractionalSteps=[];
   const samples=[];
   for(let i=start;i<one.length;i++){
     const now=one[i].time+60,frame=closedAt(data,now),session=sessionAt(now);
