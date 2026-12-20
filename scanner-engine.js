@@ -23,7 +23,7 @@ const sessionAt = t => {
   if (h < 20) return "New York";
   return "Dead zone";
 };
-const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "4h": 18000, "1d": 172800 };
+const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "4h": 32400, "1d": 172800 };
 const biasOf = bars => {
   if (!bars || bars.length < 8) return "UNKNOWN";
   const recent = bars.slice(-8);
