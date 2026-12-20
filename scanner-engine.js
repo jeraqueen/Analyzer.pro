@@ -188,15 +188,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   }
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const side = direction === "BUY" ? "LOW" : "HIGH";
+  const prior = stored?.activeSetup || {};
   const eligible = pools.filter(p => p.side === side);
-  const startDistance = stored?.startDistance || Math.max(...eligible.map(p => p.distance), atr5);
-  const chosen = eligible.map(p => {
+  const startDistance = stored?.startDistance || prior.startDistance || Math.max(...eligible.map(p => p.distance), atr5);
+  const ranked = eligible.map(p => {
     const proximity = clamp((startDistance - p.distance) / Math.max(startDistance, 1e-9));
     const quality = clamp(p.quality * (1 + Math.min(0.5, (p.touches - 1) * 0.12)));
     const confidence = clamp(p.touches >= 2 ? 1 : 0.65);
     const score = 0.40 * quality + 0.30 * confidence + 0.30 * proximity;
     return { ...p, proximity, quality, confidence, score };
-  }).sort((a, b) => b.score - a.score)[0];
+  }).sort((a, b) => b.score - a.score);
+  const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? ranked.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
+  const chosen = priorPool || ranked[0];
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const prior = stored?.activeSetup || {};
   const samePool = prior.poolLabel === chosen.label && Math.abs(Number(prior.poolPrice) - chosen.price) <= Math.max(atr5 * 0.1, 1e-9) && prior.session === session;
