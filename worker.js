@@ -73,7 +73,7 @@ function refreshSignals(showLoading=true,force=false){
 }
 $('refreshSignals').addEventListener('click',()=>refreshSignals(true,true));
 $('signalCards').addEventListener('click',e=>{const b=e.target.closest('.signal-gemini-btn');if(b)askGeminiForSignal(b.dataset.geminiSymbol)});
-setInterval(()=>{if(document.visibilityState!=="hidden"&&!signalBusy)refreshSignals(false,false)},5000);
+setInterval(()=>{if(document.visibilityState!=="hidden"&&!signalBusy)refreshSignals(false,false)},7000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&$("marketView")?.classList.contains("active"))refreshSignals(true,true)});
 window.addEventListener("pageshow",()=>{if($("marketView")?.classList.contains("active"))refreshSignals(true,true)});
 window.addEventListener("focus",()=>{if($("marketView")?.classList.contains("active"))refreshSignals(true,true)});
@@ -359,6 +359,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         recalculateWorkerProgress(result);
         if(result.setup)result.setup.status="BLOCKED";
       }
+      preserveConfirmedStageHistory(result, previous);
       if(previous&&["PAUSED","FEED DELAYED"].includes(result.status)){
         const reason=result.reason||"Context gate paused the setup.";
         const history=previous.history||[],last=history.at(-1);
@@ -462,7 +463,7 @@ async function handleMarketCandles(request){
  const u=new URL(request.url),sym=u.searchParams.get("symbol")||"",tf=u.searchParams.get("interval")||"5m";
  if(!SCAN_SYMBOLS.has(sym)||!["1m","5m","15m","30m","1h","4h","1d"].includes(tf))return Response.json({error:"Unsupported scanner symbol or timeframe"},{status:400});
  const key=sym+"|"+tf,fresh=u.searchParams.get("fresh")==="1";if(fresh)CANDLE_CACHE.delete(key);
- const cached=CANDLE_CACHE.get(key),cacheTtl=tf==="1m"?15000:60000;if(!fresh&&cached&&Date.now()-cached.at<cacheTtl)return Response.json(cached.data,{headers:{"Cache-Control":"public, max-age=5"}});
+ const cached=CANDLE_CACHE.get(key),cacheTtl=tf==="1m"?6000:60000;if(!fresh&&cached&&Date.now()-cached.at<cacheTtl)return Response.json(cached.data,{headers:{"Cache-Control":"public, max-age=5"}});
  const errors=[],crypto=["BTCUSD","ETHUSD","XRPUSD"].includes(sym);
  const accept=async(data,provider)=>{const bars=proxyCleanBars(data.bars),last=bars.at(-1);if(!proxyValidBars(bars,tf))throw Error(provider+" insufficient/invalid candles");if(tf==="4h"&&(!last||Date.now()/1000-last.time>8*3600))throw Error(provider+" returned stale 4H candles");data.bars=bars;data.symbol=sym;data.interval=tf;CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":fresh?"no-store":"public, max-age=15"}})};
  try{const r=await fetch("https://biquote.io/api/"+encodeURIComponent(sym)+"/ohlc?interval="+tf+"&limit="+(tf==="5m"?500:180),{headers:{Accept:"application/json"},signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error("BiQuote HTTP "+r.status);const bars=proxyCleanBars(proxyParseBiquote(await r.json()));return await accept({source:"BiQuote",bars},"BiQuote")}catch(e){errors.push("BiQuote: "+String(e?.message||e))}
