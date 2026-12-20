@@ -115,6 +115,7 @@ function findShift(bars, sweep, direction, atr, threshold) {
   const before = bars.filter(x => x.time < sweep.candle.time).slice(-12);
   const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
   const after = bars.filter(x => x.time > sweep.candle.time);
+  let candidate = null;
   for (const c of after) {
     const displacement = Math.abs(c.close - c.open);
     const validClose = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
@@ -124,9 +125,9 @@ function findShift(bars, sweep, direction, atr, threshold) {
     const ratio = (direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close) / Math.max(Math.abs(breakLevel - sweep.extreme), 1e-9);
     const score = 0.60 * clamp(ratio) + 0.25 * bodyScore + 0.15 * (fvg ? 1 : 0);
     if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score, confirmed: true };
-    if (validClose || displacement > 0) return { candle: c, breakLevel, fvg: null, score, confirmed: false };
+    if (validClose || displacement > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
-  return null;
+  return candidate;
 }
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
