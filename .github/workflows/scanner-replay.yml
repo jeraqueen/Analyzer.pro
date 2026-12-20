@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fix/six-stage-scanner-session
+      - fix/crypto-kraken-candle-fallback
   workflow_dispatch:
 jobs:
   replay:
