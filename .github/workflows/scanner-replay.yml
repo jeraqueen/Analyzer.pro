@@ -1,0 +1,32 @@
+name: Six-stage real-candle replay
+on:
+  push:
+    branches:
+      - fix/six-stage-scanner-session
+  workflow_dispatch:
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Replay XRP then GBPUSD using existing public candle providers
+        run: node scripts/scanner-replay.mjs
+      - name: Verify SQLite Durable Object persistence and isolation
+        run: node scripts/durable-object-state-test.mjs
+      - name: Smoke-check existing API routes and cTrader KV integration
+        run: node scripts/worker-static-smoke.mjs
+      - name: Build Worker and validate Wrangler Durable Object binding (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/analyzer-pro-dry-run
+      - name: Build isolated staging Worker with forced PAPER and separate SQLite migration (dry run only)
+        run: npx --yes wrangler@4 deploy --config wrangler.staging.jsonc --dry-run --outdir /tmp/analyzer-pro-staging-dry-run
+      - name: Upload replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: six-stage-real-candle-replay
+          path: scanner-replay-report.json
+          if-no-files-found: ignore
