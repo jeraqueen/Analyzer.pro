@@ -109,21 +109,25 @@ function renderGeminiChart(target,chartData){
  const chartEnd=L+(R-L)*.68;
  const pathPlan=plan||preview;
  if(activeLiquidity){
-  const pathDirection=chartData.structure?.direction||pathPlan?.direction||(String(activeLiquidity.side).toUpperCase()==="LOW"?"BUY":"SELL");
+  const side=String(activeLiquidity.side||"").toUpperCase();
+  const pathDirection=chartData.structure?.direction||pathPlan?.direction||(side==="LOW"?"BUY":"SELL");
   const buy=pathDirection==="BUY";
-  const target=pathPlan?Number(pathPlan.takeProfit):Number(references.find(x=>String(x.side).toUpperCase()===(buy?"HIGH":"LOW"))?.price);
-  const sweepPrice=chartData.sweep?Number(chartData.sweep.extreme):Number(activeLiquidity.price);
-  const breakPrice=chartData.structure?Number(chartData.structure.breakLevel):null;
+  const opposite=references.find(x=>String(x.side).toUpperCase()===(buy?"HIGH":"LOW"));
+  const recent=bars.slice(-24);
+  const recentHigh=Math.max(...recent.map(b=>Number(b.high)));
+  const recentLow=Math.min(...recent.map(b=>Number(b.low)));
+  const sweepPrice=chartData.sweep&&Number.isFinite(Number(chartData.sweep.extreme))?Number(chartData.sweep.extreme):(Number(activeLiquidity.price)+(buy?-1:1)*Math.max((recentHigh-recentLow)*.035,(hi-lo)*.012));
+  const breakPrice=chartData.structure&&Number.isFinite(Number(chartData.structure.breakLevel))?Number(chartData.structure.breakLevel):(buy?recentHigh:recentLow);
   const fvg=chartData.structure?.fvg;
-  const retestPrice=fvg?(Number(fvg.low)+Number(fvg.high))/2:(breakPrice!==null?breakPrice+(sweepPrice-breakPrice)*.35:null);
-  const pts=[[chartEnd+2,Number(last.close)],[chartEnd+21,sweepPrice]];
-  if(breakPrice!==null)pts.push([chartEnd+43,breakPrice]);
-  if(retestPrice!==null)pts.push([chartEnd+60,retestPrice]);
-  if(Number.isFinite(target)&&target>0)pts.push([chartEnd+82,target]);
+  const retestPrice=fvg?(Number(fvg.low)+Number(fvg.high))/2:breakPrice+(sweepPrice-breakPrice)*.38;
+  const target=pathPlan?Number(pathPlan.takeProfit):(opposite?Number(opposite.price):null);
+  const pts=[[chartEnd+2,Number(last.close)],[chartEnd+20,Number(activeLiquidity.price)],[chartEnd+34,sweepPrice],[chartEnd+49,breakPrice],[chartEnd+64,retestPrice]];
+  if(Number.isFinite(target)&&target>0)pts.push([chartEnd+84,target]);
   const path=pts.map((p,i)=>(i?'L':'M')+p[0]+' '+y(p[1])).join(' ');
-  svg+='<path d="'+path+'" fill="none" stroke="#f5d36c" stroke-width="3.5" stroke-dasharray="8 5" stroke-linecap="round" stroke-linejoin="round"/>';
-  pts.forEach((p,i)=>{svg+='<circle cx="'+p[0]+'" cy="'+y(p[1])+'" r="5" fill="#f5d36c" stroke="#080808" stroke-width="2"/><path d="M '+(p[0]-4)+' '+(y(p[1])-7)+' L '+p[0]+' '+(y(p[1])-12)+' L '+(p[0]+4)+' '+(y(p[1])-7)+'" fill="none" stroke="#f5d36c" stroke-width="2"/>'});
-  svg+='<text x="'+(chartEnd+4)+'" y="'+(T+15)+'" fill="#f5d36c" font-size="11" font-weight="bold">POSSIBLE PRICE PATH</text><text x="'+(chartEnd+4)+'" y="'+(B+18)+'" fill="#f5d36c" font-size="10">'+direction+' · sweep → MSS → retest → target</text>';
+  svg+='<defs><marker id="pricePathArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#f5d36c"/></marker></defs><path d="'+path+'" fill="none" stroke="#f5d36c" stroke-width="4" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#pricePathArrow)"/>';
+  const labels=["NOW","APPROACH","SWEEP","MSS","RETEST","CONTINUE"];
+  pts.forEach((p,i)=>{svg+='<circle cx="'+p[0]+'" cy="'+y(p[1])+'" r="5" fill="#f5d36c" stroke="#080808" stroke-width="2"/><text x="'+(p[0]+4)+'" y="'+Math.max(T+13,Math.min(B-5,y(p[1])-10))+'" fill="#f5d36c" font-size="10" font-weight="bold">'+(labels[i]||"")+'</text>'});
+  svg+='<text x="'+(chartEnd+4)+'" y="'+(T+15)+'" fill="#f5d36c" font-size="11" font-weight="bold">ILLUSTRATIVE PRICE SCENARIO · '+(buy?'LONG':'SHORT')+'</text><text x="'+(chartEnd+4)+'" y="'+(B+18)+'" fill="#f5d36c" font-size="10">approach → sweep → MSS → retest → '+(Number.isFinite(target)?'target':'continuation')+'</text>';
  }else{svg+='<text x="'+(chartEnd+8)+'" y="'+(T+25)+'" fill="#f3d36b" font-size="12" font-weight="bold">WAIT · MAP LIQUIDITY</text>'}
 
  svg+='<text x="'+L+'" y="28" fill="#fff" font-size="20" font-weight="bold">'+esc(chartData.symbol)+' · M1 CANDLESTICKS · '+direction+'</text><text x="'+L+'" y="47" fill="#aaa" font-size="11">Actual Analyzer Pro candles · '+esc(chartData.fetchedAt||'')+'</text><text x="'+R+'" y="28" text-anchor="end" fill="'+(plan?'#75e39b':'#f3d36b')+'" font-size="16" font-weight="bold">'+(plan?'VALIDATED '+direction:'WAIT · NO CONFIRMED ENTRY')+'</text><text x="'+L+'" y="415" fill="#aaa" font-size="11">Earlier</text><text x="'+R+'" y="415" text-anchor="end" fill="#aaa" font-size="11">Latest · '+esc(last.time||'')+'</text>';
@@ -138,12 +142,34 @@ function renderGeminiChart(target,chartData){
  const prior=document.getElementById('geminiChartFullscreen');if(prior)prior.remove();
  const overlay=document.createElement('div');overlay.id='geminiChartFullscreen';overlay.className='gemini-chart-fullscreen';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Expanded market chart');
  const top=document.createElement('div');top.className='gemini-chart-fullscreen-top';
- const heading=document.createElement('div');heading.className='gemini-chart-fullscreen-heading';heading.textContent=chartData.symbol+' · FULL CHART';
+ const heading=document.createElement('div');heading.className='gemini-chart-fullscreen-heading';heading.textContent=chartData.symbol+' · FULL-SCREEN MARKET CHART';
  const close=document.createElement('button');close.type='button';close.className='gemini-chart-fullscreen-close';close.setAttribute('aria-label','Close chart and return to Gemini');close.textContent='✕';
  const body=document.createElement('div');body.className='gemini-chart-fullscreen-body';
- const svg=card.querySelector('svg');if(svg){const clone=svg.cloneNode(true);clone.removeAttribute('role');body.appendChild(clone)}
- const note=document.createElement('div');note.className='gemini-chart-fullscreen-note';note.textContent=chartData.plan?'Yellow arrows = possible sweep / MSS / retest / continuation route. Scenario only, not a prediction. Verify price and spread in MT5.':chartData.stageFourPreview?'Dashed SL/TP = provisional structural levels after MSS, not a validated entry. Yellow arrows show a possible route only.':'Yellow arrows = illustrative route to the selected liquidity and possible reversal. Not a prediction or trade signal.';
- body.appendChild(note);top.append(heading,close);overlay.append(top,body);document.body.appendChild(overlay);document.body.style.overflow='hidden';
+ const chartWrap=document.createElement('div');chartWrap.className='gemini-chart-fullscreen-chart';
+ const svg=card.querySelector('svg');let originalViewBox='0 0 960 470';
+ if(svg){const clone=svg.cloneNode(true);clone.removeAttribute('role');clone.setAttribute('preserveAspectRatio','none');clone.style.width='100%';clone.style.height='100%';clone.style.display='block';chartWrap.appendChild(clone);originalViewBox=clone.getAttribute('viewBox')||originalViewBox}
+ const zoom=document.createElement('div');zoom.className='gemini-chart-zoom-controls';
+ const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label','Zoom out');
+ const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label','Zoom in');
+ const reset=document.createElement('button');reset.type='button';reset.textContent='RESET';reset.setAttribute('aria-label','Reset chart zoom');
+ zoom.append(minus,plus,reset);
+ let zoomLevel=1;
+ const applyZoom=()=>{if(!svg)return;const vb=originalViewBox.split(/\s+/).map(Number);const w=vb[2]/zoomLevel,h=vb[3]/zoomLevel;svg.setAttribute('viewBox',(vb[0]+(vb[2]-w)/2)+' '+(vb[1]+(vb[3]-h)/2)+' '+w+' '+h)};
+ plus.addEventListener('click',()=>{zoomLevel=Math.min(3,zoomLevel*1.25);applyZoom()});
+ minus.addEventListener('click',()=>{zoomLevel=Math.max(1,zoomLevel/1.25);applyZoom()});
+ reset.addEventListener('click',()=>{zoomLevel=1;applyZoom()});
+ const levels=chartData.plan||chartData.stageFourPreview||null;
+ const table=document.createElement('div');table.className='gemini-scenario-table';
+ const heading2=document.createElement('div');heading2.className='gemini-scenario-title';heading2.textContent='TRADE SCENARIO · '+(levels?(chartData.plan?'VALIDATED':'PROJECTED · NOT CONFIRMED'):'WAITING FOR STAGE 4');
+ table.appendChild(heading2);
+ if(levels){
+  const rows=[['DIRECTION',String(levels.direction||'').toUpperCase()==='BUY'?'LONG':'SHORT'],['POSSIBLE ENTRY',levels.entry],['STRUCTURAL STOP LOSS',levels.stopLoss],['POSSIBLE TAKE PROFIT',levels.takeProfit]];
+  rows.forEach(([k,v])=>{const row=document.createElement('div');row.className='gemini-scenario-row';const key=document.createElement('span');key.textContent=k;const val=document.createElement('strong');val.textContent=k==='DIRECTION'?v:Number(v).toLocaleString(undefined,{maximumFractionDigits:8});row.append(key,val);table.appendChild(row)});
+ }else{
+  const msg=document.createElement('div');msg.className='gemini-scenario-wait';msg.textContent='No confirmed Stage 4 structure yet. Direction and SL/TP are not invented. The yellow route is an illustrative scenario only.';table.appendChild(msg);
+ }
+ const note=document.createElement('div');note.className='gemini-chart-fullscreen-note';note.textContent='Yellow route = possible price sequence, not a prediction. Projected levels are study references only. Verify live price, spread and structure in MT5 before any decision.';
+ body.append(chartWrap,zoom,table,note);top.append(heading,close);overlay.append(top,body);document.body.appendChild(overlay);document.body.style.overflow='hidden';
  const dismiss=()=>{overlay.remove();document.body.style.overflow='';document.removeEventListener('keydown',onKey)};
  const onKey=e=>{if(e.key==='Escape')dismiss()};
  close.addEventListener('click',dismiss);overlay.addEventListener('click',e=>{if(e.target===overlay)dismiss()});document.addEventListener('keydown',onKey);close.focus();
@@ -632,3 +658,20 @@ export default {
 };
 
 // Feature-branch validation only; production deployment requires explicit approval.
+
+<style>
+.gemini-chart-fullscreen{position:fixed;inset:0;z-index:100000;background:#050505;color:#f4eeee;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);overflow-y:auto;overflow-x:hidden}
+.gemini-chart-fullscreen-top{min-height:50px;flex-shrink:0}
+.gemini-chart-fullscreen-body{flex:1;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;gap:8px;padding-bottom:12px}
+.gemini-chart-fullscreen-chart{height:68dvh;min-height:440px;max-height:900px;width:100%;flex:0 0 auto;background:#080808;border:1px solid #2b2020;border-radius:8px;overflow:hidden}
+.gemini-chart-fullscreen-chart svg{width:100%!important;height:100%!important;max-height:none!important;object-fit:fill}
+.gemini-chart-zoom-controls{display:flex;justify-content:center;align-items:center;gap:12px;flex-shrink:0}
+.gemini-chart-zoom-controls button{min-width:48px;height:38px;border:1px solid #713039;border-radius:9px;background:#190d0f;color:#fff;font-size:20px;font-weight:800}
+.gemini-chart-zoom-controls button:last-child{font-size:11px;min-width:72px}
+.gemini-scenario-table{flex-shrink:0;border:1px solid #552129;border-radius:10px;background:#10090a;overflow:hidden}
+.gemini-scenario-title{padding:10px 12px;color:#ff9aa1;font-size:12px;font-weight:900;letter-spacing:.04em;border-bottom:1px solid #392025}
+.gemini-scenario-row{display:flex;justify-content:space-between;gap:14px;padding:9px 12px;border-bottom:1px solid #282020;font-size:12px}
+.gemini-scenario-row span{color:#aa9b9d}.gemini-scenario-row strong{color:#fff;font-variant-numeric:tabular-nums;text-align:right}
+.gemini-scenario-wait{padding:12px;color:#e6cc78;font-size:12px;line-height:1.5}
+.gemini-chart-fullscreen-note{flex-shrink:0;font-size:11px;line-height:1.45;color:#d9c9ca;background:#160d0f;border:1px solid #482027;border-radius:9px;padding:9px}
+</style>
