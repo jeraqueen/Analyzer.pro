@@ -1,0 +1,222 @@
+const STAGE_NAMES = [
+  "Context",
+  "Liquidity Formation",
+  "Liquidity Sweep",
+  "Structure Shift (M5)",
+  "Entry Zone Retracement",
+  "Trade Validation (M1)"
+];
+const DEFAULT_MODES = { Asian: "PAPER", London: "LIVE", "New York": "LIVE" };
+const PROFILE = {
+  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5 },
+  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1 },
+  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1 }
+};
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
+const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
+const avg = (a, fn) => a.length ? a.reduce((s, x) => s + fn(x), 0) / a.length : 0;
+const utcDay = t => new Date(t * 1000).toISOString().slice(0, 10);
+const sessionAt = t => {
+  const h = new Date(t * 1000).getUTCHours();
+  if (h < 7) return "Asian";
+  if (h < 12) return "London";
+  if (h < 20) return "New York";
+  return "Dead zone";
+};
+const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "4h": 18000, "1d": 172800 };
+const biasOf = bars => {
+  if (!bars || bars.length < 8) return "UNKNOWN";
+  const recent = bars.slice(-8);
+  const first = recent[0].close, last = recent.at(-1).close;
+  const highs = recent.slice(-4).map(x => x.high), lows = recent.slice(-4).map(x => x.low);
+  if (last > first && Math.max(...highs.slice(-2)) >= Math.max(...highs.slice(0, 2)) && Math.min(...lows.slice(-2)) >= Math.min(...lows.slice(0, 2))) return "BULLISH";
+  if (last < first && Math.min(...lows.slice(-2)) <= Math.min(...lows.slice(0, 2)) && Math.max(...highs.slice(-2)) <= Math.max(...highs.slice(0, 2))) return "BEARISH";
+  return last > first ? "BULLISH" : last < first ? "BEARISH" : "NEUTRAL";
+};
+const atrOf = bars => avg((bars || []).slice(-14), x => Math.max(x.high - x.low, Math.abs(x.high - x.close), Math.abs(x.low - x.close)));
+const stage = (name, progress, confirmed, detail, timeframe) => ({
+  name, progress: Number((confirmed ? 100 : clamp(progress) * 100).toFixed(2)),
+  confirmed: !!confirmed, status: confirmed ? "CONFIRMED" : progress > 0 ? "BUILDING" : "WAITING",
+  detail, timeframe
+});
+const utcSessionBars = (bars, day, start, end) => (bars || []).filter(x => utcDay(x.time) === day && new Date(x.time * 1000).getUTCHours() >= start && new Date(x.time * 1000).getUTCHours() < end);
+function makePools(d, price, now) {
+  const pools = [], add = (label, side, value, bars, quality) => {
+    if (Number.isFinite(value) && value > 0) pools.push({ label, side, price: value, quality, touches: 1, formedAt: bars?.at(-1)?.time || now });
+  };
+  const m15 = d["15m"] || [], m5 = d["5m"] || [], daily = d["1d"] || [];
+  const day = utcDay(now), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
+  if (priorDays.length) {
+    const prev = daily.filter(x => utcDay(x.time) === priorDays.at(-1));
+    add("Previous day high · PDH", "HIGH", Math.max(...prev.map(x => x.high)), prev, 1);
+    add("Previous day low · PDL", "LOW", Math.min(...prev.map(x => x.low)), prev, 1);
+  }
+  if (daily.length > 8) {
+    const prior = daily.filter(x => x.time < now - 6 * 86400);
+    if (prior.length) {
+      add("Previous week high · PWH", "HIGH", Math.max(...prior.slice(-7).map(x => x.high)), prior.slice(-7), 1);
+      add("Previous week low · PWL", "LOW", Math.min(...prior.slice(-7).map(x => x.low)), prior.slice(-7), 1);
+    }
+  }
+  const h = new Date(now * 1000).getUTCHours();
+  const asian = utcSessionBars(m5, day, 0, 7);
+  if (asian.length >= 3 && (h >= 7 || h < 7)) {
+    add("Asian range high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.95);
+    add("Asian range low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.95);
+  } else if (h < 7 && asian.length >= 3) {
+    add("Developing Asian high", "HIGH", Math.max(...asian.map(x => x.high)), asian, 0.75);
+    add("Developing Asian low", "LOW", Math.min(...asian.map(x => x.low)), asian, 0.75);
+  }
+  const recent = m15.slice(-100), atr = atrOf(recent), tolerance = Math.max(atr * 0.12, Math.abs(price || 1) * 0.00002);
+  for (const side of ["HIGH", "LOW"]) {
+    const pivots = [];
+    for (let i = 2; i < recent.length - 2; i++) {
+      const c = recent[i], extreme = side === "HIGH" ? c.high : c.low;
+      const isPivot = side === "HIGH"
+        ? extreme > recent[i - 1].high && extreme > recent[i - 2].high && extreme >= recent[i + 1].high && extreme >= recent[i + 2].high
+        : extreme < recent[i - 1].low && extreme < recent[i - 2].low && extreme <= recent[i + 1].low && extreme <= recent[i + 2].low;
+      if (isPivot) pivots.push({ price: extreme, time: c.time });
+    }
+    const groups = [];
+    for (const p of pivots) {
+      let g = groups.find(x => Math.abs(x.price - p.price) <= tolerance);
+      if (!g) groups.push(g = { price: p.price, times: [] });
+      g.times.push(p.time);
+    }
+    for (const g of groups.filter(x => x.times.length >= 2)) {
+      pools.push({ label: side === "HIGH" ? "Equal highs · EQH" : "Equal lows · EQL", side, price: avg(g.times, () => g.price), quality: 1, touches: g.times.length, formedAt: Math.max(...g.times) });
+    }
+  }
+  for (const c of recent.slice(-12)) {
+    add("M15 swing high", "HIGH", c.high, [c], 0.55);
+    add("M15 swing low", "LOW", c.low, [c], 0.55);
+  }
+  return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
+    .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
+}
+function findSweep(bars, pool, direction, fromTime, atr) {
+  const relevant = bars.filter(x => x.time >= fromTime);
+  for (const c of relevant) {
+    const penetration = direction === "BUY" ? pool.price - c.low : c.high - pool.price;
+    const rejection = direction === "BUY" ? c.close > pool.price : c.close < pool.price;
+    const body = Math.abs(c.close - c.open), wick = direction === "BUY" ? Math.min(c.open, c.close) - c.low : c.high - Math.max(c.open, c.close);
+    if (penetration > 0 && rejection) {
+      const pen = clamp(penetration / Math.max(atr * 0.5, 1e-9));
+      const rej = clamp((direction === "BUY" ? c.close - pool.price : pool.price - c.close) / Math.max(atr * 0.35, 1e-9));
+      const disp = clamp(body / Math.max(atr * 0.8, 1e-9));
+      const wickRatio = clamp(wick / Math.max(body + wick, 1e-9));
+      return { candle: c, extreme: direction === "BUY" ? c.low : c.high, score: 0.30 * pen + 0.40 * rej + 0.20 * disp + 0.10 * wickRatio };
+    }
+  }
+  return null;
+}
+function findShift(bars, sweep, direction, atr, threshold) {
+  if (!sweep) return null;
+  const before = bars.filter(x => x.time < sweep.candle.time).slice(-12);
+  const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
+  const after = bars.filter(x => x.time > sweep.candle.time);
+  for (const c of after) {
+    const displacement = Math.abs(c.close - c.open);
+    const validClose = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
+    const bodyScore = clamp(displacement / Math.max(atr * threshold, 1e-9));
+    const prior = bars[bars.indexOf(c) - 2];
+    const fvg = prior && (direction === "BUY" ? c.low > prior.high : c.high < prior.low);
+    const ratio = (direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close) / Math.max(Math.abs(breakLevel - sweep.extreme), 1e-9);
+    const score = 0.60 * clamp(ratio) + 0.25 * bodyScore + 0.15 * (fvg ? 1 : 0);
+    if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score };
+    if (validClose || displacement > 0) return { candle: c, breakLevel, fvg: null, score, confirmed: false };
+  }
+  return null;
+}
+export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
+  const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), price = latest?.close || null;
+  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES, ...(stored?.modes || {}) }, mode = modes[session] || "OFF";
+  const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
+  if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
+  const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
+  const profile = PROFILE[session];
+  const blocked = session === "Dead zone" || mode === "OFF" || !profile || !["BULLISH", "BEARISH"].includes(bias);
+  const contextOk = !blocked;
+  const direction = bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "WAIT";
+  const contextReason = session === "Dead zone" ? "Dead zone · scanning blocked" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
+  const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
+  stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
+  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, lastPrice: price, setupId: stored?.activeSetupId || null };
+  const atr5 = atrOf(m5), pools = makePools(d, price, nowSeconds);
+  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, lastPrice: price };
+  const side = direction === "BUY" ? "LOW" : "HIGH";
+  const eligible = pools.filter(p => p.side === side);
+  const startDistance = stored?.startDistance || Math.max(...eligible.map(p => p.distance), atr5);
+  const chosen = eligible.map(p => {
+    const proximity = clamp((startDistance - p.distance) / Math.max(startDistance, 1e-9));
+    const quality = clamp(p.quality * (1 + Math.min(0.5, (p.touches - 1) * 0.12)));
+    const confidence = clamp(p.touches >= 2 ? 1 : 0.65);
+    const score = 0.40 * quality + 0.30 * confidence + 0.30 * proximity;
+    return { ...p, proximity, quality, confidence, score };
+  }).sort((a, b) => b.score - a.score)[0];
+  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, lastPrice: price };
+  const prior = stored?.activeSetup || {};
+  const samePool = prior.poolLabel === chosen.label && Math.abs(Number(prior.poolPrice) - chosen.price) <= Math.max(atr5 * 0.1, 1e-9) && prior.session === session;
+  const approachProgress = samePool ? chosen.proximity : chosen.proximity;
+  const formationOk = chosen.proximity >= 0.85;
+  stages[1] = stage(STAGE_NAMES[1], approachProgress, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
+  const sweep = findSweep(m5, chosen, direction, prior.approachTime || 0, atr5);
+  if (!stages[1].confirmed) {
+    stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
+  } else {
+    const sweepProgress = sweep ? sweep.score : clamp(1 - Math.abs(price - chosen.price) / Math.max(atr5 * 2, 1e-9));
+    stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep && sweep.score >= 0.45, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Waiting for penetration and a candle close back inside the pool.", "M5");
+  }
+  const confirmedSweep = stages[2].confirmed ? sweep : null;
+  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
+  if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
+  else stages[3] = stage(STAGE_NAMES[3], shift?.score || 0, !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Waiting for M5 close beyond break level with displacement and FVG.", "M5");
+  const confirmedShift = stages[3].confirmed ? shift : null;
+  let retracement = 0, entryZone = null;
+  if (confirmedShift?.fvg) {
+    const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
+    const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
+    retracement = clamp((retrace - 0.62) / 0.17);
+    entryZone = confirmedShift.fvg;
+    const inside = price >= entryZone.low && price <= entryZone.high;
+    stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : retracement, inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
+    const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
+    if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
+  } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
+  let plan = null;
+  if (stages[4].confirmed) {
+    const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
+    const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
+    const stop = sign > 0 ? confirmedSweep.extreme - buffer : confirmedSweep.extreme + buffer;
+    const targets = pools.filter(p => sign > 0 ? p.price > price : p.price < price).sort((a, b) => sign > 0 ? a.price - b.price : b.price - a.price);
+    const target = session === "Asian" ? (sign > 0 ? pools.filter(p => p.side === "HIGH").sort((a,b)=>a.distance-b.distance)[0] : pools.filter(p => p.side === "LOW").sort((a,b)=>a.distance-b.distance)[0]) : targets[0];
+    const risk = Math.abs(price - stop), reward = target ? Math.abs(target.price - price) : 0, rr = risk > 0 ? reward / risk : 0;
+    const confirmCandle = m1Last && (sign > 0 ? m1Last.close > m1Last.open : m1Last.close < m1Last.open);
+    const slOk = Number.isFinite(stop) && (sign > 0 ? stop < confirmedSweep.extreme : stop > confirmedSweep.extreme);
+    const tpOk = !!target && reward > 0, rrOk = rr >= profile.minRR;
+    const score = 0.40 * (confirmCandle ? 1 : 0) + 0.20 * (slOk ? 1 : 0) + 0.20 * (tpOk ? 1 : 0) + 0.20 * (rrOk ? 1 : 0);
+    const valid = !!confirmCandle && slOk && tpOk && rrOk;
+    stages[5] = stage(STAGE_NAMES[5], score, valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")", "M1");
+    if (valid) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
+  } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
+  let completed = 0, currentFraction = 0;
+  for (let i = 0; i < 6; i++) {
+    if (i > 0 && !stages[i - 1].confirmed) { stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe); }
+    if (stages[i].confirmed) completed++;
+    else { currentFraction = stages[i].progress / 100; break; }
+  }
+  const progress = Number(((100 / 6) * (completed + currentFraction)).toFixed(2));
+  const setupId = prior.id || [symbol, direction, chosen.price.toFixed(8), confirmedSweep?.candle.time || "pending", session].join("|");
+  const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, session, sweepTime: confirmedSweep?.candle.time || prior.sweepTime || null, lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
+  const grade = stages[2].confirmed && stages[3].confirmed && stages[5].confirmed ? "A" : stages[2].confirmed && stages[3].confirmed ? "B" : "C";
+  return {
+    symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
+    session, mode, grade, profile, progress, stages, planReady: !!plan, plan,
+    lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
+    liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,12).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
+    sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
+    entryZone, reason: contextReason, setup, startDistance, pool: chosen
+  };
+}
+export { DEFAULT_MODES, PROFILE, STAGE_NAMES, sessionAt };
