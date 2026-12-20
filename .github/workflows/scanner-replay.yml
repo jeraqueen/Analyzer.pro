@@ -15,3 +15,10 @@ jobs:
           node-version: 22
       - name: Replay XRP then EURUSD using existing public candle providers
         run: node scripts/scanner-replay.mjs
+      - name: Upload replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: six-stage-real-candle-replay
+          path: scanner-replay-report.json
+          if-no-files-found: ignore
