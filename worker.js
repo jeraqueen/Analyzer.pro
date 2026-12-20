@@ -251,14 +251,16 @@ async function handleSixStageSignals(env) {
       if(previous&&previous.session!==session){
         previous.status="PAUSED";
         previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
-        setups[activeId]=previous;previous=null;
+        setups[activeId]=previous;delete setups.__active;previous=null;
       }
       const mode=session==="Dead zone"?"OFF":(state.modes?.[session]||DEFAULT_MODES[session]||"OFF");
       if(session==="Dead zone"||mode==="OFF"){
         if(previous){
           previous.status="PAUSED";
-          previous.history=[...(previous.history||[]),{type:"PAUSED",reason:session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · scanning paused",at:now}];
-          setups[activeId]=previous;delete setups.__active;
+          const pauseReason=session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · scanning paused";
+          const history=previous.history||[],last=history.at(-1);
+          if(!last||last.type!=="PAUSED"||last.reason!==pauseReason)history.push({type:"PAUSED",reason:pauseReason,at:now});
+          previous.history=history;setups[activeId]=previous;delete setups.__active;
         }
         const paused={symbol,direction:"WAIT",status:"PAUSED",session,mode,reason:session==="Dead zone"?"Dead zone 20:00–00:00 UTC · scanning paused":session+" mode OFF · no candle scan performed",progress:0,completedStages:0,stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scanning is disabled for this session.",timeframe:""})),setupId:previous?.id||null,history:previous?.history||[]};
         await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
