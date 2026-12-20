@@ -231,7 +231,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   // Lock the first selected liquidity pool to this setup. A later, nearer pool
   // belongs to a new setup and must not move this setup's stage history backwards.
   const lockedPool=prior.poolPrice>0&&prior.direction===direction&&prior.session===session
-    ? (eligible.find(p=>p.label===prior.poolLabel&&Math.abs(p.price-prior.poolPrice)<=Math.max(Math.abs(prior.poolPrice)*1e-8,1e-9))||{label:prior.poolLabel,side,price:prior.poolPrice,quality:prior.poolQuality||0.65,touches:prior.poolTouches||1,formedAt:prior.poolFormedAt||prior.createdAt||now})
+    ? (eligible.find(p=>p.label===prior.poolLabel&&Math.abs(p.price-prior.poolPrice)<=Math.max(Math.abs(prior.poolPrice)*1e-8,1e-9))||{label:prior.poolLabel,side,price:prior.poolPrice,quality:prior.poolQuality||0.65,touches:prior.poolTouches||1,formedAt:prior.poolFormedAt||prior.createdAt||now,distance:Math.abs(price-prior.poolPrice),confidence:0.65})
     : null;
   const poolCandidate=lockedPool||rankedBase[0];
   const approachRadius=Math.max(atr5*5, Math.abs(price||1)*0.0002);
@@ -308,6 +308,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     if (valid && !prior.lockedStages?.[5]?.confirmed) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
+  if (zoneInvalidated || sweepWasInvalidated) plan = null;
   for (let i = 1; i < 6; i++) {
     if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
   }
