@@ -319,8 +319,6 @@ try{const data=await proxyFetchYahoo(sym,tf);data.symbol=sym;data.interval=tf;CA
 if(["BTCUSD","ETHUSD","XRPUSD"].includes(sym)){try{const data=await proxyFetchBinance(sym,tf);data.symbol=sym;data.interval=tf;CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":fresh?"no-store":"public, max-age=15"}})}catch(e){errors.push(String(e?.message||e))}}
 return Response.json({symbol:sym,interval:tf,error:"All free candle providers failed",errors},{status:502,headers:{"Cache-Control":"no-store"}});}
 
-// Read-only MT5 signal feed. Uses the same 16-symbol scanner universe and SMC/ICT engine.
-let mt5SignalCache=null,mt5SignalCacheAt=0,mt5SignalInFlight=null;
 async function handleCandles(request) { const u=new URL(request.url); const symbol=u.searchParams.get('symbol')||''; const interval=u.searchParams.get('interval')||'5m'; const limit=Math.min(500,Math.max(10,Number(u.searchParams.get('limit')||250))); if(!ALLOWED_PAIRS.has(symbol)) return new Response(JSON.stringify({error:'Symbol not supported'}),{status:400,headers:{'Content-Type':'application/json'}}); const allowedIntervals=new Set(['1m','5m','15m','30m','1h','4h','1d']); if(!allowedIntervals.has(interval)) return new Response(JSON.stringify({error:'Timeframe not supported'}),{status:400,headers:{'Content-Type':'application/json'}}); try { const upstream=await fetch('https://biquote.io/api/'+encodeURIComponent(symbol)+'/ohlc?interval='+encodeURIComponent(interval)+'&limit='+limit,{headers:{'Accept':'application/json'},signal:AbortSignal.timeout(12000)}); const body=await upstream.text(); return new Response(body,{status:upstream.status,headers:{'Content-Type':upstream.headers.get('content-type')||'application/json','Cache-Control':'no-store'}}); } catch(e) {return new Response(JSON.stringify({error:'Candle data provider could not be reached',detail:String(e.message||e)}),{status:502,headers:{'Content-Type':'application/json'}})} }
 
 const CTRADER_REDIRECT_URI = "https://analyzer-pro.fx77.workers.dev/api/ctrader/callback";
@@ -370,7 +368,8 @@ export default {
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env);
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env);
     if (url.pathname === "/api/candles" && request.method === "GET") return handleCandles(request);
-    if (url.pathname === "/api/signals" && request.method === "GET") return handleSixStageSignals(env);\n    if (url.pathname === "/api/scanner/mode" && request.method === "POST") return handleScannerMode(request,env);
+    if (url.pathname === "/api/signals" && request.method === "GET") return handleSixStageSignals(env);
+    if (url.pathname === "/api/scanner/mode" && request.method === "POST") return handleScannerMode(request,env);
     if (url.pathname === "/api/analyze") return handleAnalyze(request, env);
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/execute-trade") return handleExecuteTrade(request, env);
