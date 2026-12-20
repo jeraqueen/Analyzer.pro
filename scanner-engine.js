@@ -202,8 +202,9 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? ranked.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
   const chosen = priorPool || ranked[0];
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+  const formationScore = 0.40*chosen.quality + 0.30*chosen.confidence + 0.30*chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
-  stages[1] = stage(STAGE_NAMES[1], approachProgress, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
+  stages[1] = stage(STAGE_NAMES[1], formationScore, formationOk, chosen.label + " · " + chosen.price + " · quality " + round2(chosen.quality) + "% · identification " + round2(chosen.confidence) + "% · proximity " + round2(chosen.proximity) + "%", "M15");
   const sweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
