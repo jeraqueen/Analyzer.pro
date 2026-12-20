@@ -165,11 +165,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
   } else {
-    const sweepProgress = sweep ? sweep.score : clamp(1 - Math.abs(price - chosen.price) / Math.max(atr5 * 2, 1e-9));
+    const sweepProgress = sweep ? sweep.score : 0;
     stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep && sweep.score >= 0.45, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Waiting for penetration and a candle close back inside the pool.", "M5");
   }
-  const confirmedSweep = stages[2].confirmed ? sweep : null;
-  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
+  const confirmedSweep = stages[2].confirmed ? sweep : null;\n  const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);\n  if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
+  const shift = confirmedSweep && !sweepInvalidated ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
   else stages[3] = stage(STAGE_NAMES[3], shift?.score || 0, !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Waiting for M5 close beyond break level with displacement and FVG.", "M5");
   const confirmedShift = stages[3].confirmed ? shift : null;
@@ -177,7 +177,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (confirmedShift?.fvg) {
     const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
     const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
-    retracement = clamp((retrace - 0.62) / 0.17);
+    retracement = clamp(retrace / 0.62);
     entryZone = confirmedShift.fvg;
     const inside = price >= entryZone.low && price <= entryZone.high;
     stages[4] = stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : retracement, inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
@@ -206,9 +206,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       stages[locked.index] = { ...locked };
     }
   }
+  for (let i = 1; i < 6; i++) {
+    if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
+  }
   let completed = 0, currentFraction = 0;
   for (let i = 0; i < 6; i++) {
-    if (i > 0 && !stages[i - 1].confirmed) { stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe); }
     if (stages[i].confirmed) completed++;
     else { currentFraction = stages[i].progress / 100; break; }
   }
