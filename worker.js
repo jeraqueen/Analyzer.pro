@@ -343,7 +343,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         result.status="CANCELLED";result.reason=invalidStage.detail;
       }else if(result.setup){
         const id=result.setup.id,old=setups[id]||{};
-        setups[id]={...old,...result.setup,history:old.history||[],lockedStages:result.setup.lockedStages||old.lockedStages||[]};
+        const incoming=result.setup.lockedStages||[],existing=old.lockedStages||[],lockedStages=Array.from({length:6},(_,i)=>incoming[i]?.confirmed?incoming[i]:(existing[i]?.confirmed?existing[i]:incoming[i]||existing[i])).filter(Boolean);setups[id]={...old,...result.setup,history:old.history||[],lockedStages};
         setups.__active=id;
         if(result.mode==="PAPER"&&!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,session:result.session,grade:result.grade,progress:result.progress,reason:"PAPER mode · journal only",at:now});
       }
