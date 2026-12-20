@@ -182,15 +182,15 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
   const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), livePrice=Number(data.livePrice), livePriceTime=Number(data.livePriceTime), price = Number.isFinite(livePrice)&&livePrice>0&&livePriceTime>0&&nowSeconds-livePriceTime<=90?livePrice:(latest?.close||null);
-  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, mode = modes[session] || "OFF";
+  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, monitorOnly = session === "Dead zone", mode = monitorOnly ? "MONITOR" : (modes[session] || "OFF");
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
   if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
   const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
-  const profile = PROFILE[session];
-  const blocked = session === "Dead zone" || mode === "OFF" || !profile || !["BULLISH", "BEARISH"].includes(bias);
+  const profile = PROFILE[session] || PROFILE.Asian;
+  const blocked = (!monitorOnly && mode === "OFF") || !profile || !["BULLISH", "BEARISH"].includes(bias);
   const contextOk = !blocked;
   const direction = bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "WAIT";
-  const contextReason = session === "Dead zone" ? "Dead zone · scanning blocked" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
+  const contextReason = monitorOnly ? "Dead zone · market analysis only; entries disabled" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
   if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
@@ -284,7 +284,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
   let plan = prior.planReady && prior.plan ? prior.plan : null;
-  if (stages[4].confirmed) {
+  if (stages[4].confirmed && !monitorOnly) {
     const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
     const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
     const stop = sign > 0 ? confirmedSweep.extreme - buffer : confirmedSweep.extreme + buffer;
@@ -306,7 +306,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       ? { ...prior.lockedStages[5] }
       : stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
     if (valid && !prior.lockedStages?.[5]?.confirmed) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
-  } else stages[5] = stage(STAGE_NAMES[5], 0, false, "WAITING · entry-zone retracement not confirmed.", "M1");
+  } else stages[5] = stage(STAGE_NAMES[5], 0, false, monitorOnly ? "MONITOR ONLY · dead zone; M1 trade validation and entries resume in an active session." : "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
   if (zoneInvalidated || sweepWasInvalidated) plan = null;
   for (let i = 1; i < 6; i++) {
@@ -320,7 +320,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const setup = { id: setupId, symbol, direction, poolLabel: chosen.label, poolPrice: chosen.price, poolQuality: chosen.quality, poolTouches: chosen.touches, poolFormedAt: chosen.formedAt, session, startDistance, sweepExtreme: finalSweepConfirmed ? sweep.extreme : prior.sweepExtreme || null, sweepTime: finalSweepConfirmed ? sweep.candle.time : prior.sweepTime || null, shift: stages[3].confirmed ? (shift?.confirmed ? {candle:shift.candle,breakLevel:shift.breakLevel,fvg:shift.fvg,score:shift.score,confirmed:true} : persistedShift) : null, entryZone, plan:(zoneInvalidated||sweepWasInvalidated)?null:(plan||prior.plan||null), planReady:!(zoneInvalidated||sweepWasInvalidated)&&(!!plan||!!prior.planReady), lockedStages: stages.slice(0, completed).map((x, i) => ({ index: i, ...x })), lastProgress: progress, status: plan ? "VALIDATED" : "ACTIVE", updatedAt: nowSeconds };
   const grade = stages[5].confirmed ? "A" : stages[3].confirmed ? "B" : "C";
   const gradeRank = { C: 0, B: 1, A: 2 };
-  const alertEligible = mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
+  const alertEligible = !monitorOnly && mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
   return {
     symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible, stages, planReady: !!plan, plan,
