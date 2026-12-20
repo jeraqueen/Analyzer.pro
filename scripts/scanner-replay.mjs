@@ -64,7 +64,7 @@ function assertGating(result) {
 async function replay(symbol) {
   const data=await loadSymbol(symbol),source=data.__source;
   const one=data["1m"],start=Math.max(25,one.length-4000);
-  let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2HadRise=false,stage2RiseThenFall=false,stage2RiseFall=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null;
+  let stored=null,lastSession=null,stage2TrackId=null,stage2Previous=null,stage2Phase=0,stage2Sequence=[],stage2RiseFallRise=null,nonSixteenthStep=false,lastOverall=null,repeated=null,boundary=null,cancelled=null,gatingExample=null,xrpConfirmedSweep=null;
   const fractionalSteps=[];
   const samples=[];
   for(let i=start;i<one.length;i++){
@@ -74,14 +74,23 @@ async function replay(symbol) {
     const result=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:stored,startDistance:stored?.startDistance},now);
     assertGating(result);
     const p2=Number(result.stages?.[1]?.progress)||0;
-    if(!result.stages?.[1]?.confirmed){
-      if(result.setupId!==stage2TrackId){stage2TrackId=result.setupId;stage2Previous=null;stage2HadRise=false;}
-      if(stage2Previous!==null&&p2>stage2Previous)stage2HadRise=true;
-      if(stage2HadRise&&stage2Previous!==null&&p2<stage2Previous&&!stage2RiseFall){
-        stage2RiseThenFall=true;stage2RiseFall={setupId:result.setupId,rise:{progress:stage2Previous,at:new Date(one[i-1].time*1000).toISOString()},fall:{progress:p2,at:new Date(now*1000).toISOString()}};
-      }
+    const row=()=>({timestamp:new Date(now*1000).toISOString(),price:result.lastPrice,stageFractions:result.stages.map(x=>({stage:x.name,percent:Number(x.progress).toFixed(2),confirmed:!!x.confirmed})),overall:Number(result.progress).toFixed(2)+"%",setupId:result.setupId||null});
+    if(!result.stages?.[1]?.confirmed&&result.setupId){
+      if(result.setupId!==stage2TrackId){stage2TrackId=result.setupId;stage2Previous=null;stage2Phase=0;stage2Sequence=[];}
+      if(stage2Previous!==null){
+        if(stage2Phase===0&&p2>stage2Previous){stage2Phase=1;stage2Sequence=[stage2Sequence.at(-1)||row(),row()];}
+        else if(stage2Phase===1&&p2<stage2Previous){stage2Phase=2;stage2Sequence.push(row());}
+        else if(stage2Phase===2&&p2>stage2Previous){
+          stage2Sequence.push(row());
+          stage2RiseFallRise={setupId:result.setupId,sequence:stage2Sequence.slice()};
+        }
+        else if(stage2Phase===1&&p2===stage2Previous){} 
+        else if(stage2Phase===2&&p2===stage2Previous){}
+        else if(stage2Phase===2&&p2<stage2Previous)stage2Sequence.push(row());
+        else if(stage2Phase===1&&p2>stage2Previous)stage2Sequence.push(row());
+      } else stage2Sequence=[row()];
       stage2Previous=p2;
-    }else{stage2TrackId=null;stage2Previous=null;stage2HadRise=false;}
+    }else{stage2TrackId=null;stage2Previous=null;stage2Phase=0;stage2Sequence=[];}
     if(lastOverall!==null&&Math.abs(result.progress-lastOverall)>0.01&&Math.abs(Math.abs(result.progress-lastOverall)-16.67)>0.02){
       nonSixteenthStep=true;if(fractionalSteps.length<5)fractionalSteps.push({from:Number(lastOverall).toFixed(2)+"%",to:Number(result.progress).toFixed(2)+"%"});
     }
@@ -91,32 +100,35 @@ async function replay(symbol) {
       const bad=result.stages.find(x=>String(x.detail||"").includes("INVALIDATED"));
       cancelled={setupId:result.setupId,reason:bad.detail,at:new Date(now*1000).toISOString(),history:[{type:"CANCELLED",reason:bad.detail}]};
     }
-    if(!repeated&&result.setupId&&result.setup?.sweepTime&&result.progress>0){
-      const sameStored={...result.setup};
-      const again=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:sameStored,startDistance:sameStored.startDistance},now);
-      repeated={progress1:result.progress,progress2:again.progress,setupId1:result.setupId,setupId2:again.setupId,sweepTime1:result.setup.sweepTime,sweepTime2:again.setup?.sweepTime,identical:result.progress===again.progress&&result.setupId===again.setupId&&result.setup.sweepTime===again.setup?.sweepTime};
+    const stage3Locked=!!result.stages?.[2]?.confirmed&&result.setup?.lockedStages?.some(x=>x.index===2&&x.confirmed)&&!!result.setup?.sweepTime&&result.setup.sweepTime===result.sweep?.time;
+    if(symbol==="XRPUSD"&&!xrpConfirmedSweep&&stage3Locked){
+      xrpConfirmedSweep={timestamp:new Date(now*1000).toISOString(),price:result.lastPrice,setupId:result.setupId,sweep:result.sweep,setupSweepTime:result.setup.sweepTime,completedStages:result.completedStages,overall:Number(result.progress).toFixed(2)+"%",stageBreakdown:result.stages.map(x=>({stage:x.name,percent:Number(x.progress).toFixed(2),confirmed:!!x.confirmed,status:x.status,detail:x.detail})),lockedStages:result.setup.lockedStages};
+    }
+    if(!repeated&&stage3Locked){
+      const again=evaluateSixStage(symbol,frame,{modes:DEFAULT_MODES,activeSetup:{...result.setup},startDistance:result.setup.startDistance},now);
+      repeated={timestamp:new Date(now*1000).toISOString(),price:result.lastPrice,progress1:Number(result.progress).toFixed(2)+"%",progress2:Number(again.progress).toFixed(2)+"%",setupId1:result.setupId,setupId2:again.setupId,stage3LockedAgain:!!again.stages?.[2]?.confirmed&&again.setup?.lockedStages?.some(x=>x.index===2&&x.confirmed),sweepTime1:result.setup.sweepTime,sweepTime2:again.setup?.sweepTime,identical:result.progress===again.progress&&result.setupId===again.setupId&&result.setup.sweepTime===again.setup?.sweepTime};
     }
     if(i%20===0)samples.push({at:new Date(now*1000).toISOString(),session,stage2:p2,stage3:result.stages?.[2]?.progress,overall:result.progress,setupId:result.setupId||null});
     stored=result.setup||stored;
     await sleep(5);
   }
   const checks={
-    stage2RisesThenFalls:stage2RiseThenFall,
+    stage2RiseFallRise:!!stage2RiseFallRise,
     overallUsesFractionalTwoDecimalProgress:nonSixteenthStep,
     sequentialGating:true,
-    repeatedCandlesStable:!!repeated?.identical,
+    repeatedCandlesStable:!!repeated?.identical,\n    xrpHasGenuineLockedSweep:symbol==="XRPUSD"?!!xrpConfirmedSweep:true,
     sessionBoundaryObserved:!!boundary,
     cancellationLogged:!!cancelled
   };
-  return {symbol,source,candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{stage2RiseFall,fractionalSteps,gating:gatingExample,repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
+  return {symbol,source,candles:Object.fromEntries(intervals.map(tf=>[tf,data[tf].length])),checks,examples:{stage2RiseFallRise,progressExamples,fractionalSteps,gating:gatingExample,xrpConfirmedSweep,repeated,sessionBoundary:boundary,cancelled,samples:samples.slice(-12)}};
 }
 const reports=[];
 for(const symbol of ["XRPUSD","GBPUSD"]){console.log("REPLAY START",symbol);reports.push(await replay(symbol));}
 const failures=[];
-if(!reports.some(r=>r.checks.stage2RisesThenFalls))failures.push("No real setup showed Stage 2 progress rising and then falling.");
+if(!reports.some(r=>r.checks.stage2RiseFallRise))failures.push("No real same-setup sequence showed Stage 2 rising, falling, then rising again.");\nif(!reports.find(r=>r.symbol==="XRPUSD")?.checks.xrpHasGenuineLockedSweep)failures.push("XRP replay did not find a genuine Stage 3 confirmation with Stage 3 locked.");
 if(!reports.some(r=>r.checks.overallUsesFractionalTwoDecimalProgress))failures.push("No real setup showed fractional two-decimal overall progress.");
 if(!reports.every(r=>r.checks.sequentialGating))failures.push("Sequential stage gating failed.");
-if(!reports.some(r=>r.checks.repeatedCandlesStable))failures.push("No real setup preserved progress and setup ID when the same candles were rescanned.");
+if(!reports.some(r=>r.checks.repeatedCandlesStable))failures.push("No genuinely swept setup preserved progress and setup ID when the same candles were rescanned.");
 if(!reports.some(r=>r.checks.sessionBoundaryObserved))failures.push("No Asian-to-London session boundary was replayed.");
 if(!reports.some(r=>r.checks.cancellationLogged))failures.push("No real setup cancellation with a reason was logged.");
 const report={generatedAt:new Date().toISOString(),reports,failures};
