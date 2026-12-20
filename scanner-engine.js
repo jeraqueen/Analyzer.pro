@@ -190,17 +190,17 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
   const eligible = pools.filter(p => p.side === side);
-  const startDistance = stored?.startDistance || prior.startDistance || Math.max(...eligible.map(p => Math.abs(price-p.price)), atr5);
-  const ranked = eligible.map(p => {
-    const distance = Math.abs(price-p.price);
-    const proximity = clamp((startDistance - distance) / Math.max(startDistance, 1e-9));
-    const quality = clamp(p.quality * (1 + Math.min(0.5, (p.touches - 1) * 0.12)));
-    const confidence = clamp(p.touches >= 2 ? 1 : 0.65);
-    const score = 0.40 * quality + 0.30 * confidence + 0.30 * proximity;
-    return { ...p, distance, proximity, quality, confidence, score };
-  }).sort((a, b) => b.score - a.score);
-  const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? ranked.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
-  const chosen = priorPool || ranked[0];
+  const rankedBase = eligible.map(p => {
+    const distance=Math.abs(price-p.price);
+    const quality=clamp(p.quality*(1+Math.min(0.5,(p.touches-1)*0.12)));
+    const confidence=clamp(p.touches>=2?1:0.65);
+    return {...p,distance,quality,confidence,baseScore:0.40*quality+0.30*confidence};
+  }).sort((a,b)=>b.baseScore-a.baseScore||a.distance-b.distance);
+  const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? rankedBase.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
+  const poolCandidate=priorPool||rankedBase[0];
+  const startDistance=stored?.startDistance||prior.startDistance||(poolCandidate?Math.max(poolCandidate.distance,atr5):atr5);
+  const chosen=poolCandidate?{...poolCandidate,proximity:clamp((startDistance-poolCandidate.distance)/Math.max(startDistance,1e-9))}:null;
+  if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
   const formationScore = 0.40*chosen.quality + 0.30*chosen.confidence + 0.30*chosen.proximity;
   const formationOk = chosen.proximity >= 0.85;
