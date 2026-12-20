@@ -295,7 +295,7 @@ async function handleSixStageSignals(env) {
           const req=new Request("https://internal/api/market-candles?symbol="+encodeURIComponent(symbol)+"&interval="+tf+"&fresh=1");
           const response=await handleMarketCandles(req),payload=await response.json();
           if(!response.ok||payload.error)throw Error(payload.error||"HTTP "+response.status);
-          return [tf,sigCandles(payload.bars)];
+          const seconds={"1m":60,"5m":300,"15m":900,"4h":14400,"1d":86400}[tf];return [tf,sigCandles(payload.bars).filter(c=>c.time+seconds<=now)];
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const candles=Object.fromEntries(loaded);
