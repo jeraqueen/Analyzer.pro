@@ -1,5 +1,8 @@
 import { connect } from "cloudflare:sockets";
 import { ScannerStateDO } from "./scanner-state.js";
+import { evaluateSixStage, DEFAULT_MODES } from "./scanner-engine.js";
+export { ScannerStateDO };
+import { ScannerStateDO } from "./scanner-state.js";
 import { evaluateSixStage, DEFAULT_MODES, STAGE_NAMES } from "./scanner-engine.js";
 const MAX_BODY_BYTES = 9 * 1024 * 1024;
 const ALLOWED_PAIRS = new Set(["EURUSD", "GBPUSD"]);
@@ -228,51 +231,65 @@ const prompt = [
 function sigCandles(raw){const a=Array.isArray(raw)?raw:(raw?.candles||raw?.data||raw?.result||raw?.ohlc||raw?.bars||[]);return a.map(x=>{const o=Number(x.open??x.o),h=Number(x.high??x.h),l=Number(x.low??x.l),c=Number(x.close??x.c);const rv=Number(x.volume??x.vol),tv=Number(x.tickVolume??x.tick_volume);const v=Number.isFinite(rv)&&rv>0?rv:(Number.isFinite(tv)&&tv>0?tv:null);const rawTime=x.timestamp??x.time??x.openTime??x.open_time;const numericTime=typeof rawTime==="number"||(typeof rawTime==="string"&&rawTime.trim()!==""&&Number.isFinite(Number(rawTime)));let t=numericTime?Number(rawTime):Date.parse(rawTime)/1000;if(Number.isFinite(t)&&t>1e12)t=Math.floor(t/1000);return [o,h,l,c].every(Number.isFinite)&&[o,h,l,c].every(v=>v>0)&&Number.isFinite(t)&&t>0&&h>=Math.max(o,c)&&l<=Math.min(o,c)&&h>=l?{open:o,high:h,low:l,close:c,volume:v,volumeKind:Number.isFinite(rv)&&rv>0?"real":"tick",time:Math.floor(t)}:null}).filter(Boolean).sort((x,y)=>x.time-y.time)}
 
 function sigFmt(x){return Number.isFinite(x)?x.toFixed(5):"—"}
-function sigSMC(sym,d){
- const m15=d["15m"]||[],m5=d["5m"]||[],m1=d["1m"]||[],now=Date.now()/1000;
- const stages=["Liquidity approached","Liquidity swept","M5 structure confirmation","M1 retracement"].map(name=>({name,confirmed:false,status:"WAIT",progress:0,detail:"Waiting for verified candle evidence.",time:null,timeframe:""}));
- const missing=[];
- const valid=(a,n,age)=>Array.isArray(a)&&a.length>=n&&Number.isFinite(a.at(-1)?.time)&&now-a.at(-1).time<=age&&a.at(-1).time<=now+180;
- const ok15=valid(m15,25,10800),ok5=valid(m5,25,3600),ok1=valid(m1,25,1200);
- if(!ok15)missing.push("M15 unavailable or stale");if(!ok5)missing.push("M5 unavailable or stale");if(!ok1)missing.push("M1 unavailable or stale");
- const fmt=x=>Number.isFinite(x)?(Math.abs(x)>=1000?x.toFixed(2):Math.abs(x)>=100?x.toFixed(3):Math.abs(x)>=1?x.toFixed(5):x.toFixed(6)):"—";
- const when=t=>Number.isFinite(t)?new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(t*1000))+" EAT":"";
- const eat=t=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t*1000));
- const hour=(t,z)=>Number(new Intl.DateTimeFormat("en-GB",{timeZone:z,hour:"2-digit",hourCycle:"h23"}).format(new Date(t*1000)));
- const levels=[],add=(label,side,price,time,tf)=>{if(Number.isFinite(price)&&price>0&&Number.isFinite(time))levels.push({label,side,rawPrice:price,price:fmt(price),time:when(time),timeframe:tf})};
- const current=ok1?m1.at(-1).close:ok5?m5.at(-1).close:ok15?m15.at(-1).close:null;
- let chosen=null,half=0,sweep=null,structure=null,fvg=null;
- if(ok15){
-  const today=eat(now),prior=m15.filter(x=>eat(x.time)<today),dates=[...new Set(prior.map(x=>eat(x.time)))].sort(),yesterday=dates.at(-1);
-  if(yesterday){const day=prior.filter(x=>eat(x.time)===yesterday);add("Previous day high · PDH","HIGH",Math.max(...day.map(x=>x.high)),day.at(-1).time,"M15");add("Previous day low · PDL","LOW",Math.min(...day.map(x=>x.low)),day.at(-1).time,"M15")}
-  if(ok5&&yesterday){const day=m5.filter(x=>eat(x.time)===yesterday);for(const z of [{name:"Asian",tz:"Asia/Tokyo",start:9,end:18},{name:"London",tz:"Europe/London",start:8,end:17},{name:"New York",tz:"America/New_York",start:8,end:17}]){const a=day.filter(x=>{const h=hour(x.time,z.tz);return h>=z.start&&h<z.end});if(a.length>=3){add(z.name+" session high","HIGH",Math.max(...a.map(x=>x.high)),a.at(-1).time,"M5");add(z.name+" session low","LOW",Math.min(...a.map(x=>x.low)),a.at(-1).time,"M5")}}}
-  const recent=m15.slice(-90),atr=recent.slice(-20).reduce((v,x)=>v+x.high-x.low,0)/Math.max(1,Math.min(20,recent.length)),tol=Math.max(atr*.12,Math.abs(current||1)*.00002),hi=[],lo=[];
-  for(let i=2;i<recent.length-2;i++){const x=recent[i];if(x.high>recent[i-1].high&&x.high>recent[i-2].high&&x.high>=recent[i+1].high&&x.high>=recent[i+2].high)hi.push(x.high);if(x.low<recent[i-1].low&&x.low<recent[i-2].low&&x.low<=recent[i+1].low&&x.low<=recent[i+2].low)lo.push(x.low)}
-  const pools=(arr,side,label)=>{const used=new Set();for(let i=0;i<arr.length;i++){if(used.has(i))continue;const g=[arr[i]];for(let j=i+1;j<arr.length;j++)if(Math.abs(arr[j]-arr[i])<=tol){g.push(arr[j]);used.add(j)}if(g.length>=2)add(label,side,g.reduce((v,x)=>v+x,0)/g.length,m15.at(-1).time,"M15")}};
-  pools(hi.slice(-12),"HIGH","Equal highs · EQH");pools(lo.slice(-12),"LOW","Equal lows · EQL");
-  if(current&&levels.length){half=Math.max(atr*.08,Math.abs(current)*.00001);for(const l of levels){l.zoneLow=l.rawPrice-half;l.zoneHigh=l.rawPrice+half;l.zone=fmt(l.zoneLow)+" – "+fmt(l.zoneHigh)}
-   const target=levels.map(l=>({...l,distance:Math.abs(current-l.rawPrice),side:l.rawPrice<current?"LOW":"HIGH"})).sort((a,b)=>a.distance-b.distance)[0];
-   if(target){chosen=target;const start=m15[Math.max(0,m15.length-21)].close,initial=Math.abs(start-target.rawPrice),remaining=Math.max(0,Math.abs(current-target.rawPrice)-half),p=remaining<=0?100:Math.max(0,Math.min(99.99,(1-remaining/Math.max(initial-half,half))*100)),reached=target.side==="LOW"?m15.at(-1).low<=target.zoneHigh:m15.at(-1).high>=target.zoneLow;stages[0]={...stages[0],confirmed:reached,status:reached?"CONFIRMED":"BUILDING",progress:Number((reached?100:p).toFixed(2)),detail:target.label+" "+target.zone+"; price "+fmt(current)+"; distance "+fmt(target.distance)+".",time:when(m15.at(-1).time),timeframe:"M15"}}
+
+async function scannerObjectState(env, symbol) {
+  return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
+}
+async function handleSixStageSignals(env) {
+  const symbols=[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","4h","1d"],now=Math.floor(Date.now()/1000),results=[];
+  for(let offset=0;offset<symbols.length;offset+=4){
+    const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
+      const errors={};
+      const loaded=await Promise.all(timeframes.map(async tf=>{
+        try{
+          const req=new Request("https://internal/api/market-candles?symbol="+encodeURIComponent(symbol)+"&interval="+tf+"&fresh=1");
+          const response=await handleMarketCandles(req),payload=await response.json();
+          if(!response.ok||payload.error)throw Error(payload.error||"HTTP "+response.status);
+          return [tf,sigCandles(payload.bars)];
+        }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
+      }));
+      const candles=Object.fromEntries(loaded),stub=await scannerObjectState(env,symbol);
+      let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
+      try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}
+      const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null,previous=activeId?setups[activeId]:null;
+      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      if(previous&&previous.session!==result.session){
+        previous.status="PAUSED";
+        previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+result.session,at:now}];
+        setups[activeId]=previous;
+      }
+      const invalidStage=(result.stages||[]).find(x=>String(x.detail||"").includes("INVALIDATED"));
+      if(invalidStage&&result.setupId&&setups[result.setupId]){
+        const record=setups[result.setupId];record.status="CANCELLED";
+        record.history=[...(record.history||[]),{type:"CANCELLED",reason:invalidStage.detail,at:now}];
+        setups[result.setupId]=record;delete setups.__active;
+        result.status="CANCELLED";result.reason=invalidStage.detail;
+      }else if(result.setup){
+        const id=result.setup.id,old=setups[id]||{};
+        setups[id]={...old,...result.setup,history:old.history||[],lockedStages:result.setup.lockedStages||old.lockedStages||[]};
+        setups.__active=id;
+        if(result.mode==="PAPER"&&!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,session:result.session,grade:result.grade,progress:result.progress,reason:"PAPER mode · journal only",at:now});
+      }
+      result.history=result.setupId?(setups[result.setupId]?.history||[]):[];
+      result.journalCount=journal.length;
+      if(Object.keys(errors).length)result.providerErrors=errors;
+      try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}
+      catch(e){result.statePersistenceError=String(e?.message||e)}
+      return result;
+    }));
+    results.push(...batch);
   }
- }
- if(stages[0].confirmed&&ok5&&chosen){for(let i=Math.max(0,m5.length-48);i<m5.length;i++){const c=m5[i];if(c.time<m15.at(-1).time)continue;if(chosen.side==="LOW"&&c.low<=chosen.zoneHigh&&c.close>chosen.rawPrice)sweep={dir:"BUY",level:chosen.rawPrice,extreme:c.low,time:c.time,index:i};if(chosen.side==="HIGH"&&c.high>=chosen.zoneLow&&c.close<chosen.rawPrice)sweep={dir:"SELL",level:chosen.rawPrice,extreme:c.high,time:c.time,index:i}}if(sweep)stages[1]={...stages[1],confirmed:true,status:"CONFIRMED",progress:100,detail:(sweep.dir==="BUY"?"Sell-side sweep and bullish reclaim":"Buy-side sweep and bearish reclaim")+" at "+fmt(sweep.level)+"; wick "+fmt(sweep.extreme)+".",time:when(sweep.time),timeframe:"M5"}}
- if(sweep&&ok5){const prior=m5.slice(Math.max(0,sweep.index-20),sweep.index),after=m5.slice(sweep.index+1),level=sweep.dir==="BUY"?Math.max(...prior.slice(-12).map(x=>x.high)):Math.min(...prior.slice(-12).map(x=>x.low)),atr5=prior.slice(-14).reduce((v,x)=>v+x.high-x.low,0)/Math.max(1,Math.min(14,prior.length));for(const c of after){const body=Math.abs(c.close-c.open),good=sweep.dir==="BUY"?c.close>c.open&&c.close>level:c.close<c.open&&c.close<level;if(good&&body>=atr5*.75&&body>=(c.high-c.low)*.5){structure={dir:sweep.dir,level,time:c.time,index:m5.indexOf(c),displacement:body};break}}if(structure)stages[2]={...stages[2],confirmed:true,status:"CONFIRMED",progress:100,detail:structure.dir+" displacement broke M5 structure "+fmt(level)+"; body "+fmt(structure.displacement)+".",time:when(structure.time),timeframe:"M5"}}
- if(structure&&ok1){const after=m1.filter(x=>x.time>structure.time);for(let i=2;i<after.length;i++){const a=after[i-2],c=after[i];if(structure.dir==="BUY"&&c.low>a.high)fvg={dir:"BUY",low:a.high,high:c.low,time:c.time,index:i};if(structure.dir==="SELL"&&c.high<a.low)fvg={dir:"SELL",low:c.high,high:a.low,time:c.time}}if(fvg){const last=m1.at(-1),previousTouch=after.slice(fvg.index+1,-1).some(x=>x.low<=fvg.high&&x.high>=fvg.low);if(previousTouch)fvg=null;else{const touch=last.low<=fvg.high&&last.high>=fvg.low,invalid=fvg.dir==="BUY"?last.close<fvg.low:last.close>fvg.high;if(!invalid){const distance=fvg.dir==="BUY"?Math.max(0,last.close-fvg.high):Math.max(0,fvg.low-last.close),span=Math.max(fvg.high-fvg.low,Math.abs(last.close)*.000001),p=touch?100:Math.max(0,Math.min(99.99,(1-distance/(span*8))*100));stages[3]={...stages[3],confirmed:touch,status:touch?"CONFIRMED":"BUILDING",progress:Number(p.toFixed(2)),detail:"Fresh post-confirmation "+fvg.dir+" M1 FVG "+fmt(fvg.low)+" – "+fmt(fvg.high)+"; "+(touch?"first retracement entered":"waiting for first retracement")+".",time:when(fvg.time),timeframe:"M1"}}}}}
- const progress=Number((stages.reduce((v,x)=>v+(Number(x.progress)||0),0)/4).toFixed(2)),all=stages.every(x=>x.confirmed);let plan=null,entry=null,sl=null,tp1=null,tp2=null,tp3=null,rr=[];
- if(all&&fvg&&sweep&&structure&&current){const e=(fvg.low+fvg.high)/2,sign=fvg.dir==="BUY"?1:-1,buffer=Math.max(Math.abs(e)*.00001,(fvg.high-fvg.low)*.15),stop=sign>0?sweep.extreme-buffer:sweep.extreme+buffer,risk=Math.abs(e-stop),targets=levels.filter(x=>sign>0?x.rawPrice>e:x.rawPrice<e).sort((a,b)=>sign>0?a.rawPrice-b.rawPrice:b.rawPrice-a.rawPrice),target=targets[0],reward=target?Math.abs(target.rawPrice-e):0,ratio=risk>0?reward/risk:0,breached=sign>0?current<=stop:current>=stop,inside=current>=fvg.low&&current<=fvg.high;if(target&&risk>0&&ratio>=1&&!breached){entry=e;sl=stop;tp1=e+sign*risk;tp2=ratio>=1.5?e+sign*risk*1.5:null;tp3=ratio>=2?e+sign*risk*2:null;rr=["TP1 1:1.00",...(tp2?["TP2 1:1.50"]:[]),...(tp3?["TP3 1:2.00"]:[])];plan={direction:fvg.dir,orderType:inside?"MARKET ENTRY":"LIMIT",entry,stopLoss:sl,tp1,tp2,tp3,target:target.rawPrice}}}
- const ready=!!plan,reason=missing.length?"Partial feed: "+missing.join("; "):ready?"Four stages confirmed; nearby structural target supports at least 1:1 RR.":stages.find(x=>!x.confirmed)?.detail||"No qualifying nearby target or stop was breached.";
- return {symbol:sym,direction:ready?plan.direction:"WAIT",setupDirection:sweep?.dir||structure?.dir||"WAIT",status:missing.length===3?"FEED UNAVAILABLE":missing.length?"PARTIAL DATA":ready?"ENTRY READY":"MONITORING",planReady:ready,progress,lastPrice:current?fmt(current):null,lastCandleTime:when((ok1?m1.at(-1):ok5?m5.at(-1):m15.at(-1))?.time),stages,liquidityLevels:levels.slice(0,8).map(x=>({label:x.label,side:x.side,price:fmt(x.rawPrice),zoneLow:x.zoneLow,zoneHigh:x.zoneHigh,range:x.zone,time:x.time,timeframe:x.timeframe})),sweep:sweep?{direction:sweep.dir,level:fmt(sweep.level),wick:fmt(sweep.extreme),time:when(sweep.time)}:null,structure:structure?{direction:structure.dir,breakLevel:fmt(structure.level),displacement:fmt(structure.displacement),time:when(structure.time)}:null,fvg:fvg?{low:fmt(fvg.low),high:fmt(fvg.high),time:when(fvg.time)}:null,entry:ready?fmt(entry):null,entryZone:fvg?fmt(fvg.low)+" – "+fmt(fvg.high):null,orderType:ready?plan.orderType:null,stopLoss:ready?fmt(sl):null,tp1:ready?fmt(tp1):null,tp2:tp2?fmt(tp2):null,tp3:tp3?fmt(tp3):null,riskReward:rr,reason,timeframes:{liquidity:"15m",sweep:"5m",structure:"5m",entry:"1m"}};
+  results.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0));
+  return Response.json({ok:true,provider:"Existing live candle providers · fresh scan",timestamp:new Date(now*1000).toISOString(),total:results.length,available:results.filter(x=>x.status!=="FEED DELAYED").length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
 }
-function sigFloor(sym,price){if(["EURUSD","GBPUSD","AUDUSD","USDCAD","NZDUSD"].includes(sym))return 0.00004;if(sym==="USDJPY")return 0.004;if(sym==="USDCHF")return 0.00004;if(sym==="XAUUSD")return 0.02;if(sym==="XAGUSD")return 0.005;if(sym==="BTCUSD")return 1;if(sym==="ETHUSD")return 0.1;if(sym==="XRPUSD")return 0.0001;if(["US30","US500","DXY"].includes(sym))return 0.1;if(sym==="USOIL")return 0.01;return Math.max(0.00001,Math.abs(price||1)*0.000001)}
-
-let signalCache=null,signalCacheAt=0,signalInFlight=null;
-async function handleSignals(){
- if(signalCache&&Date.now()-signalCacheAt<60000)return Response.json(signalCache,{headers:{"Cache-Control":"no-store"}});
- if(signalInFlight)return Response.json(await signalInFlight,{headers:{"Cache-Control":"no-store"}});
- signalInFlight=(async()=>{const syms=[...ALLOWED_PAIRS],tfs=["1m","5m","15m"],results=await Promise.all(syms.map(async sym=>{const pairs=await Promise.all(tfs.map(async tf=>{try{const r=await handleMarketCandles(new Request("https://internal/api/market-candles?symbol="+sym+"&interval="+tf)),p=await r.json();return [tf,r.ok&&!p.error?sigCandles(p.bars):[]]}catch{return [tf,[]]}}));return sigSMC(sym,Object.fromEntries(pairs))}));return {timestamp:new Date().toISOString(),total:syms.length,available:results.filter(x=>x.status!=="FEED UNAVAILABLE").length,results,timeframes:tfs}})();
- try{const data=await signalInFlight;signalCache=data;signalCacheAt=Date.now();return Response.json(data,{headers:{"Cache-Control":"no-store"}})}finally{signalInFlight=null}
+async function handleScannerMode(request,env){
+  const body=await request.json(),symbol=String(body.symbol||"").toUpperCase(),session=String(body.session||""),mode=String(body.mode||"").toUpperCase();
+  if(!SCAN_SYMBOLS.has(symbol)||!["Asian","London","New York"].includes(session)||!["OFF","PAPER","LIVE"].includes(mode))return Response.json({error:"Invalid symbol, session or mode."},{status:400});
+  const stub=await scannerObjectState(env,symbol),state=await(await stub.fetch("https://scanner-state/state")).json();
+  state.modes={...DEFAULT_MODES,...state.modes,[session]:mode};
+  await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)});
+  return Response.json({ok:true,symbol,modes:state.modes},{headers:{"Cache-Control":"no-store"}});
 }
-
 const SCAN_SYMBOLS=new Set(["EURUSD","GBPUSD","USDJPY","AUDUSD","USDCAD","USDCHF","NZDUSD","US30","US500","DXY","XAUUSD","XAGUSD","USOIL","BTCUSD","ETHUSD","XRPUSD"]);
 const YAHOO_SYMBOLS={EURUSD:"EURUSD=X",GBPUSD:"GBPUSD=X",USDJPY:"JPY=X",AUDUSD:"AUDUSD=X",USDCAD:"CAD=X",USDCHF:"CHF=X",NZDUSD:"NZDUSD=X",US30:"^DJI",US500:"^GSPC",DXY:"DX-Y.NYB",XAUUSD:"GC=F",XAGUSD:"SI=F",USOIL:"CL=F",BTCUSD:"BTC-USD",ETHUSD:"ETH-USD",XRPUSD:"XRP-USD"};
 const CANDLE_CACHE=new Map();
@@ -304,23 +321,13 @@ async function handleCalendar(){
  try{const data=await economicCalendarInFlight;if(data.ok){economicCalendarCache=data;economicCalendarCacheAt=Date.now()}return Response.json(data,{status:data.ok||data.events.length?200:502,headers:{'Cache-Control':data.ok?'public, max-age=300':'no-store'}})}
  finally{economicCalendarInFlight=null}
 }
-async function handleMarketCandles(request){const u=new URL(request.url),sym=u.searchParams.get("symbol")||"",tf=u.searchParams.get("interval")||"5m";if(!SCAN_SYMBOLS.has(sym)||!["1m","5m","15m","30m","1h","4h","1d"].includes(tf))return Response.json({error:"Unsupported scanner symbol or timeframe"},{status:400});const key=sym+"|"+tf,cached=CANDLE_CACHE.get(key);if(cached&&Date.now()-cached.at<60000)return Response.json(cached.data,{headers:{"Cache-Control":"public, max-age=15"}});const errors=[];try{const r=await fetch("https://biquote.io/api/"+encodeURIComponent(sym)+"/ohlc?interval="+tf+"&limit="+(tf==="5m"?500:180),{headers:{Accept:"application/json"},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error("BiQuote HTTP "+r.status);const bars=proxyCleanBars(proxyParseBiquote(await r.json()));if(!proxyValidBars(bars,tf))throw Error("BiQuote insufficient/invalid candles");const data={symbol:sym,interval:tf,source:"BiQuote",bars};CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":"public, max-age=15"}})}catch(e){errors.push(String(e?.message||e))}
+async function handleMarketCandles(request){const u=new URL(request.url),sym=u.searchParams.get("symbol")||"",tf=u.searchParams.get("interval")||"5m";if(!SCAN_SYMBOLS.has(sym)||!["1m","5m","15m","30m","1h","4h","1d"].includes(tf))return Response.json({error:"Unsupported scanner symbol or timeframe"},{status:400});const key=sym+"|"+tf,fresh=u.searchParams.get("fresh")==="1";if(fresh)CANDLE_CACHE.delete(key);const cached=CANDLE_CACHE.get(key);if(!fresh&&cached&&Date.now()-cached.at<60000)return Response.json(cached.data,{headers:{"Cache-Control":"public, max-age=15"}});const errors=[];try{const r=await fetch("https://biquote.io/api/"+encodeURIComponent(sym)+"/ohlc?interval="+tf+"&limit="+(tf==="5m"?500:180),{headers:{Accept:"application/json"},signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error("BiQuote HTTP "+r.status);const bars=proxyCleanBars(proxyParseBiquote(await r.json()));if(!proxyValidBars(bars,tf))throw Error("BiQuote insufficient/invalid candles");const data={symbol:sym,interval:tf,source:"BiQuote",bars};CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":"public, max-age=15"}})}catch(e){errors.push(String(e?.message||e))}
 try{const data=await proxyFetchYahoo(sym,tf);data.symbol=sym;data.interval=tf;CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":"public, max-age=15"}})}catch(e){errors.push(String(e?.message||e))}
 if(["BTCUSD","ETHUSD","XRPUSD"].includes(sym)){try{const data=await proxyFetchBinance(sym,tf);data.symbol=sym;data.interval=tf;CANDLE_CACHE.set(key,{at:Date.now(),data});return Response.json(data,{headers:{"Cache-Control":"public, max-age=15"}})}catch(e){errors.push(String(e?.message||e))}}
 return Response.json({symbol:sym,interval:tf,error:"All free candle providers failed",errors},{status:502,headers:{"Cache-Control":"no-store"}});}
 
 // Read-only MT5 signal feed. Uses the same 16-symbol scanner universe and SMC/ICT engine.
 let mt5SignalCache=null,mt5SignalCacheAt=0,mt5SignalInFlight=null;
-async function handleMT5Signals(){
- if(mt5SignalCache&&Date.now()-mt5SignalCacheAt<60000)return Response.json(mt5SignalCache,{headers:{"Cache-Control":"no-store"}});
- if(mt5SignalInFlight)return Response.json(await mt5SignalInFlight,{headers:{"Cache-Control":"no-store"}});
- mt5SignalInFlight=(async()=>{const symbols=[...SCAN_SYMBOLS],timeframes=["1m","5m","15m"],results=[];
-  for(let offset=0;offset<symbols.length;offset+=4){const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{const loaded=await Promise.all(timeframes.map(async interval=>{try{const res=await handleMarketCandles(new Request("https://internal/api/market-candles?symbol="+encodeURIComponent(symbol)+"&interval="+interval)),p=await res.json();return [interval,res.ok&&!p.error?sigCandles(p.bars):[]]}catch{return [interval,[]]}}));const candles=Object.fromEntries(loaded);let result;try{result=sigSMC(symbol,candles)}catch(e){result={symbol,direction:"WAIT",status:"FEED UNAVAILABLE",planReady:false,progress:0,stages:[],reason:String(e?.message||e)}}return {...result,feedAvailable:result.status!=="FEED UNAVAILABLE",generatedAt:Math.floor(Date.now()/1000)}}));results.push(...batch)}
-  return {ok:true,provider:"Free multi-provider candle scanner",symbols:results.length,generatedAt:Math.floor(Date.now()/1000),timeframes,results}
- })();
- try{const data=await mt5SignalInFlight;mt5SignalCache=data;mt5SignalCacheAt=Date.now();return Response.json(data,{headers:{"Cache-Control":"no-store"}})}finally{mt5SignalInFlight=null}
-}
-
 async function handleCandles(request) { const u=new URL(request.url); const symbol=u.searchParams.get('symbol')||''; const interval=u.searchParams.get('interval')||'5m'; const limit=Math.min(500,Math.max(10,Number(u.searchParams.get('limit')||250))); if(!ALLOWED_PAIRS.has(symbol)) return new Response(JSON.stringify({error:'Symbol not supported'}),{status:400,headers:{'Content-Type':'application/json'}}); const allowedIntervals=new Set(['1m','5m','15m','30m','1h','4h','1d']); if(!allowedIntervals.has(interval)) return new Response(JSON.stringify({error:'Timeframe not supported'}),{status:400,headers:{'Content-Type':'application/json'}}); try { const upstream=await fetch('https://biquote.io/api/'+encodeURIComponent(symbol)+'/ohlc?interval='+encodeURIComponent(interval)+'&limit='+limit,{headers:{'Accept':'application/json'},signal:AbortSignal.timeout(12000)}); const body=await upstream.text(); return new Response(body,{status:upstream.status,headers:{'Content-Type':upstream.headers.get('content-type')||'application/json','Cache-Control':'no-store'}}); } catch(e) {return new Response(JSON.stringify({error:'Candle data provider could not be reached',detail:String(e.message||e)}),{status:502,headers:{'Content-Type':'application/json'}})} }
 
 const CTRADER_REDIRECT_URI = "https://analyzer-pro.fx77.workers.dev/api/ctrader/callback";
@@ -367,10 +374,10 @@ export default {
     if (url.pathname === "/api/home" && request.method === "GET") return new Response(APP_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/api/calendar" && request.method === "GET") return handleCalendar();
     if (url.pathname === "/api/market-candles" && request.method === "GET") return handleMarketCandles(request);
-    if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleMT5Signals();
+    if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env);
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleMT5Signals();
     if (url.pathname === "/api/candles" && request.method === "GET") return handleCandles(request);
-    if (url.pathname === "/api/signals" && request.method === "GET") return handleSignals();
+    if (url.pathname === "/api/signals" && request.method === "GET") return handleSixStageSignals(env);\n    if (url.pathname === "/api/scanner/mode" && request.method === "POST") return handleScannerMode(request,env);
     if (url.pathname === "/api/analyze") return handleAnalyze(request, env);
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/execute-trade") return handleExecuteTrade(request, env);
