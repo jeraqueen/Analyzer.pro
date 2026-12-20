@@ -192,11 +192,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const eligible = pools.filter(p => p.side === side);
   const startDistance = stored?.startDistance || prior.startDistance || Math.max(...eligible.map(p => Math.abs(price-p.price)), atr5);
   const ranked = eligible.map(p => {
-    const proximity = clamp((startDistance - p.distance) / Math.max(startDistance, 1e-9));
+    const distance = Math.abs(price-p.price);
+    const proximity = clamp((startDistance - distance) / Math.max(startDistance, 1e-9));
     const quality = clamp(p.quality * (1 + Math.min(0.5, (p.touches - 1) * 0.12)));
     const confidence = clamp(p.touches >= 2 ? 1 : 0.65);
     const score = 0.40 * quality + 0.30 * confidence + 0.30 * proximity;
-    return { ...p, proximity, quality, confidence, score };
+    return { ...p, distance, proximity, quality, confidence, score };
   }).sort((a, b) => b.score - a.score);
   const priorPool = prior.poolLabel && Number.isFinite(prior.poolPrice) ? ranked.find(p => p.label === prior.poolLabel && Math.abs(p.price-prior.poolPrice) <= Math.max(atr5*0.02,1e-9)) : null;
   const chosen = priorPool || ranked[0];
