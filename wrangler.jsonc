@@ -1,5 +1,5 @@
 {
-  // cTrader OAuth tokens are stored in the bound private KV namespace.
+  // cTrader OAuth credentials remain in the existing private KV namespace.
   "name": "analyzer-pro",
   "main": "worker.js",
   "compatibility_date": "2026-10-23",
@@ -15,6 +15,14 @@
   },
   "kv_namespaces": [
     { "binding": "CTRADER_KV", "id": "689d14af017b4f4fbf10a72b00af49bd" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SCANNER_STATE", "class_name": "ScannerStateDO" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-scanner-sqlite", "new_sqlite_classes": ["ScannerStateDO"] }
   ],
   "vars": {
     "GEMINI_MODEL": "gemini-3.1-flash-lite"
