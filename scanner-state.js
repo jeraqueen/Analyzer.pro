@@ -61,10 +61,22 @@ export class ScannerStateDO {
       }
       return JSON.stringify(copy);
     };
+    const stableJournal = value => (Array.isArray(value) ? value : []).map(item => {
+      const copy = { ...item };
+      // Live price/R progress is recalculated from fresh candles on each scan.
+      // Persist journal creation and terminal WIN/LOSS transitions, not every poll.
+      if (copy.status === "OPEN") {
+        delete copy.currentPrice;
+        delete copy.liveStatus;
+        delete copy.liveR;
+        delete copy.targetProgressPercent;
+      }
+      return copy;
+    });
     const changed =
       JSON.stringify(state.modes) !== current.modes ||
       stableSetups(state.setups) !== stableSetups(JSON.parse(current.setups)) ||
-      JSON.stringify(state.journal.slice(-1000)) !== current.journal;
+      JSON.stringify(stableJournal(state.journal.slice(-1000))) !== JSON.stringify(stableJournal(JSON.parse(current.journal)));
     if (!changed) {
       return Response.json({ ok: true, persisted: false, updatedAt: Date.now() }, { headers: { "Cache-Control": "no-store" } });
     }
