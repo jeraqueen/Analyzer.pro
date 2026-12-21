@@ -619,7 +619,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
-      const expiredSetups=Object.values(setups).filter(x=>x&&x.status==="EXPIRED"&&x.direction&&x.session).slice(-100);
+      const expiredSetups=Object.values(setups).filter(x=>x&&((x.status==="EXPIRED")||String(x.status||"").includes("ENTRY WINDOW PASSED"))&&x.direction&&x.session).slice(-100);
       const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups},now);
       preserveConfirmedStageHistory(result, previous);
       // Continue monitoring validated plans against each fresh market scan.
