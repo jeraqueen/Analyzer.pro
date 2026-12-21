@@ -174,7 +174,10 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
     const breakProximity = clamp(1 - Math.abs(breakLevel - c.close) / Math.max(atr * 5, 1e-9));
     const liveBreakProgress=Number.isFinite(Number(livePrice))?clamp(1-Math.abs(breakLevel-Number(livePrice))/Math.max(atr*3,1e-9)):0;
     const score = 0.30 * breakProximity + 0.25 * directionalProgress + 0.20 * bodyScore + 0.10 * (fvg ? 1 : 0) + 0.15 * liveBreakProgress;
-    if (validClose && displacement >= atr * threshold && fvg) return { candle: c, breakLevel, fvg: direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }, score, confirmed: true };
+    // A completed M5 displacement close through structure confirms MSS.
+    // FVG is recorded as confluence for the retracement stage, not used to
+    // erase an otherwise valid structure shift.
+    if (validClose && displacement >= atr * threshold) return { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: true };
     if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
   return candidate;
@@ -235,14 +238,19 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
-  const formationProgress = chosen.proximity;
-  const formationOk = chosen.proximity >= 0.85;
-  stages[1] = prior.lockedStages?.[1]?.confirmed
-    ? { ...prior.lockedStages[1] }
-    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · nearest eligible opposing-side pool · distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "% · rises and falls with price.", "M1/M15");
-  const detectedSweep = findSweep(m5, chosen, direction, Math.max(prior.approachTime || 0, chosen.formedAt || 0), atr5);
+  // Search the full available history since the liquidity pool formed.
+  // approachTime is not a valid lower bound: the sweep may have happened
+  // before this worker first noticed price approaching the pool.
+  const detectedSweep = findSweep(m5, chosen, direction, chosen.formedAt || 0, atr5);
   const persistedSweep = prior.sweepTime ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
   const sweep = persistedSweep || detectedSweep;
+  const formationProgress = chosen.proximity;
+  // A detected historical sweep proves the liquidity formation/approach stage
+  // was reached even if price has already moved away from that level.
+  const formationOk = chosen.proximity >= 0.85 || !!sweep || !!prior.lockedStages?.[1]?.confirmed;
+  stages[1] = prior.lockedStages?.[1]?.confirmed
+    ? { ...prior.lockedStages[1] }
+    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · " + (sweep ? "historical approach and sweep detected" : "distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "%"), "M1/M15");
   if (prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
