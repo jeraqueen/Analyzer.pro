@@ -44,10 +44,22 @@ export class ScannerStateDO {
     const current = this.ctx.storage.sql.exec(
       "SELECT modes, setups, journal FROM scanner_state WHERE id = 1"
     ).one();
+    const currentJournal = JSON.parse(current.journal);
+    const incomingJournal = Array.isArray(body.journal) ? body.journal : currentJournal;
+    const terminalStatuses = new Set(["WIN", "LOSS", "UNVERIFIED", "VOID"]);
+    const currentById = new Map(currentJournal.filter(x => x?.setupId).map(x => [x.setupId, x]));
+    const mergedJournal = incomingJournal.map(item => {
+      const saved = item?.setupId ? currentById.get(item.setupId) : null;
+      // A delayed scan must never reopen or overwrite a terminal journal result.
+      return saved && terminalStatuses.has(saved.status) && item.status === "OPEN" ? saved : item;
+    });
+    for (const saved of currentJournal) {
+      if (saved?.setupId && terminalStatuses.has(saved.status) && !mergedJournal.some(x => x?.setupId === saved.setupId)) mergedJournal.push(saved);
+    }
     const state = {
       modes: body.modes && typeof body.modes === "object" ? body.modes : JSON.parse(current.modes),
       setups: body.setups && typeof body.setups === "object" ? body.setups : JSON.parse(current.setups),
-      journal: Array.isArray(body.journal) ? body.journal : JSON.parse(current.journal)
+      journal: mergedJournal
     };
     // Scanner progress and updatedAt change on every poll. Persist only durable
     // state transitions (confirmed stages, setup identity/status, history,
