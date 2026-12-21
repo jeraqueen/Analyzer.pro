@@ -8,9 +8,9 @@ const STAGE_NAMES = [
 ];
 const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
-  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing Asian internal high/low"] },
-  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
-  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
+  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.48, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing Asian internal high/low"] },
+  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
+  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
 };
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
@@ -168,7 +168,7 @@ function findSweep(bars, pool, direction, fromTime, atr) {
 }
 function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   if (!sweep || !atr) return null;
-  const before = bars.filter(x => x.time < sweep.candle.time).slice(-12);
+  const before = bars.filter(x => x.time < sweep.candle.time).slice(-8);
   if (!before.length) return null;
   const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
   const after = bars.filter(x => x.time > sweep.candle.time);
@@ -188,7 +188,7 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
     // A completed M5 displacement close through structure confirms MSS.
     // FVG is recorded as confluence for the retracement stage, not used to
     // erase an otherwise valid structure shift.
-    if (validClose && displacement >= atr * threshold) return { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: true };
+    if (validClose && displacement >= atr * Math.max(0.42, threshold * 0.82)) return { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: true };
     if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
   }
   return candidate;
@@ -282,13 +282,13 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
   else stages[3] = prior.lockedStages?.[3]?.confirmed
     ? { ...prior.lockedStages[3] }
-    : stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Structure development · live M1 price relative to the M5 break level; confirmation still requires a completed M5 close, displacement and FVG.", "M5");
+    : stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond local structure with sufficient displacement; FVG is optional confluence." : "Structure developing · waiting for a completed M5 close beyond the local break level with sufficient displacement; FVG is optional.", "M5");
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
   let retracement = 0, entryZone = prior.entryZone || null, entryWindowExpired = false;
   if (confirmedShift) {
     const shiftIndex = m5.findIndex(c => c.time === confirmedShift.candle?.time);
-    const priorBars = shiftIndex > 0 ? m5.slice(Math.max(0, shiftIndex - 8), shiftIndex) : [];
+    const priorBars = shiftIndex > 0 ? m5.slice(Math.max(0, shiftIndex - 12), shiftIndex) : m5.slice(-13, -1);
     const obCandle = [...priorBars].reverse().find(c => direction === "BUY" ? c.close < c.open : c.close > c.open);
     const obZone = obCandle ? { low: Math.min(obCandle.open, obCandle.close, obCandle.low), high: Math.max(obCandle.open, obCandle.close, obCandle.high), source: "M5 order block" } : null;
     const fvgZone = confirmedShift.fvg ? { ...confirmedShift.fvg, source: "M5 fair value gap" } : null;
