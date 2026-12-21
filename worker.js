@@ -324,7 +324,15 @@ async function handleChat(request, env) {
       const currentPrice=Number(oneMinute?.bars?.at(-1)?.close);
       const referenceLevels=["HIGH","LOW"].flatMap(side=>rawLevels.filter(x=>String(x.side||"").toUpperCase()===side&&Number.isFinite(Number(x.price))).sort((a,b)=>Math.abs(Number(a.price)-currentPrice)-Math.abs(Number(b.price)-currentPrice)).slice(0,4).map(x=>({label:String(x.label||side+" liquidity").slice(0,60),side,price:Number(x.price)})));
       if(activeLiquidity&&!referenceLevels.some(x=>x.side===activeLiquidity.side&&Math.abs(x.price-activeLiquidity.price)<1e-9))referenceLevels.unshift({label:activeLiquidity.label,side:activeLiquidity.side,price:activeLiquidity.price,active:true});
+      const minRR=Number(suppliedSnapshot?.profile?.minRR)>0?Number(suppliedSnapshot.profile.minRR):(String(suppliedSnapshot?.session||"").toLowerCase()==="asian"?1.5:2);
       const rawPlan=suppliedSnapshot?.planReady===true&&suppliedSnapshot?.plan&&typeof suppliedSnapshot.plan==="object"?suppliedSnapshot.plan:null;
+      const cleanPlan=(()=>{
+        if(!rawPlan||!["BUY","SELL"].includes(String(rawPlan.direction||"").toUpperCase())||![rawPlan.entry,rawPlan.stopLoss,rawPlan.takeProfit].every(x=>Number.isFinite(Number(x))))return null;
+        const d=String(rawPlan.direction).toUpperCase(),entry=Number(rawPlan.entry),stopLoss=Number(rawPlan.stopLoss),takeProfit=Number(rawPlan.takeProfit);
+        if(d==="BUY" ? !(stopLoss<entry&&takeProfit>entry) : !(takeProfit<entry&&stopLoss>entry))return null;
+        const risk=Math.abs(entry-stopLoss),reward=Math.abs(takeProfit-entry),rr=risk>0?reward/risk:0;
+        return rr>=minRR?{direction:d,entry,stopLoss,takeProfit,riskReward:rr}:null;
+      })();
       const cleanPlan=rawPlan&&["BUY","SELL"].includes(String(rawPlan.direction||"").toUpperCase())&&[rawPlan.entry,rawPlan.stopLoss,rawPlan.takeProfit].every(x=>Number.isFinite(Number(x)))?{direction:String(rawPlan.direction).toUpperCase(),entry:Number(rawPlan.entry),stopLoss:Number(rawPlan.stopLoss),takeProfit:Number(rawPlan.takeProfit),riskReward:Number(rawPlan.riskReward)||null}:null;
       const suppliedSweep=suppliedSnapshot?.sweep;
       const rawSweep=suppliedSweep&&Number.isFinite(Number(suppliedSweep.level))?{level:Number(suppliedSweep.level),extreme:Number(suppliedSweep.extreme),time:suppliedSweep.time||null,direction:suppliedSweep.direction||setup.direction||null}:suppliedSnapshot?.stages?.[2]?.confirmed&&Number.isFinite(Number(setup.sweepExtreme))&&Number.isFinite(Number(setup.poolPrice))?{level:Number(setup.poolPrice),extreme:Number(setup.sweepExtreme),time:setup.sweepTime||null,direction:setup.direction||null}:null;
@@ -333,7 +341,11 @@ async function handleChat(request, env) {
       const direction=["BUY","SELL"].includes(String(suppliedSnapshot?.setupDirection||suppliedSnapshot?.direction||"").toUpperCase())?String(suppliedSnapshot.setupDirection||suppliedSnapshot.direction).toUpperCase():null;
       const bars=oneMinute?.bars||[],ranges=bars.slice(-14).map(x=>Math.max(Number(x.high)-Number(x.low),Math.abs(Number(x.high)-Number(x.close)),Math.abs(Number(x.low)-Number(x.close)))).filter(Number.isFinite),buffer=ranges.length?ranges.reduce((a,b)=>a+b,0)/ranges.length*.08:0;
       const current=Number(bars.at(-1).close);
-      const target=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>current:Number(x.price)<current)).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current))[0]:null;
+      const previewEntry=structure?Number(structure.breakLevel):NaN,previewStop=rawSweep?(direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer):NaN;
+      const previewRisk=Math.abs(previewEntry-previewStop);
+      const targetCandidates=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>Math.max(current,previewEntry):Number(x.price)<Math.min(current,previewEntry))).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current)):[];
+      const target=targetCandidates.find(x=>previewRisk>0&&Math.abs(Number(x.price)-previewEntry)/previewRisk>=minRR)||null;
+      const stageFourPreview=structure&&rawSweep&&target&&previewRisk>0&&(direction==="BUY"?previewStop<previewEntry&&Number(target.price)>previewEntry:Number(target.price)<previewEntry&&previewStop>previewEntry)?{direction,entry:previewEntry,stopLoss:previewStop,takeProfit:Number(target.price),riskReward:Math.abs(Number(target.price)-previewEntry)/previewRisk,label:"STRUCTURE PREVIEW · MINIMUM RR MET · NOT ENTRY CONFIRMED"}:null;
       const stageFourPreview=structure&&rawSweep&&target?{direction,entry:Number(structure.breakLevel),stopLoss:direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer,takeProfit:Number(target.price),label:"STRUCTURE PREVIEW · NOT ENTRY CONFIRMED"}:null;
       chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,candleSource:oneMinute?.source||"Unknown",latestCandleTime:oneMinute?.latestCandleTime||null,bars,activeLiquidity,referenceLevels,liquidityLevels:referenceLevels,sweep:rawSweep,structure,stages:Array.isArray(suppliedSnapshot?.stages)?suppliedSnapshot.stages.map(s=>({confirmed:!!s?.confirmed})):[],stageFourPreview,targetLiquidity:target?{label:String(target.label||"Next opposing liquidity"),side:String(target.side||"").toUpperCase(),price:Number(target.price)}:null,plan:cleanPlan}:null;
     }
