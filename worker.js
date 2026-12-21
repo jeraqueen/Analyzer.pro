@@ -153,7 +153,19 @@ function refreshSignals(showLoading=true,force=false){
     &&!x.entryWindowExpired
     &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase());
   const ranked=valid.filter(isPostSweepCandidate)
-    .sort((a,b)=>Number(b.progress||0)-Number(a.progress||0));
+    .sort((a,b)=>Number(b.completedStages||0)-Number(a.completedStages||0)||Number(b.progress||0)-Number(a.progress||0));
+  // Pin the leading setup while it progresses through Stages 3–5.
+  // Release it when Stage 6 validates or when the setup expires/invalidates.
+  const pinKey="analyzerProPinnedOpportunity";
+  let pinnedSetup=null;
+  try{pinnedSetup=JSON.parse(localStorage.getItem(pinKey)||"null")}catch{}
+  const pinnedCandidate=pinnedSetup?ranked.find(x=>x.symbol===pinnedSetup.symbol&&x.setupId===pinnedSetup.setupId&&!x.planReady):null;
+  if(pinnedCandidate){ranked.splice(ranked.indexOf(pinnedCandidate),1);ranked.unshift(pinnedCandidate)}
+  else{
+    try{localStorage.removeItem(pinKey)}catch{}
+    const nextPin=ranked.find(x=>!x.planReady);
+    if(nextPin){try{localStorage.setItem(pinKey,JSON.stringify({symbol:nextPin.symbol,setupId:nextPin.setupId}))}catch{}}
+  }
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&!["BTCUSD","ETHUSD","XRPUSD"].includes(x.symbol)&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
   const rows=ranked.map((x,i)=>{const p=Number(x.progress||0).toFixed(2)+"%",d=x.planReady?x.direction:"WAIT";if(i<3)return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol)+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+p+'</span></div>'+renderSignalCard(x,true)+'</div>';return '<details class="market-rank-expand"><summary><span class="market-rank-number">'+(i+1)+'</span><span class="market-rank-summary-name">'+escHtml(x.symbol)+'<small>'+escHtml(d)+' · '+escHtml(x.status||"MONITORING")+'</small></span><span class="market-rank-value">'+p+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+renderSignalCard(x)+'</div></details>'}).join("");
   const allJournal=results.flatMap(x=>Array.isArray(x.journalEntries)?x.journalEntries:[]).filter(x=>x&&x.plan&&["OPEN","WIN","LOSS"].includes(x.status));
@@ -173,7 +185,15 @@ function refreshSignals(showLoading=true,force=false){
   const journalPanel='<section class="trade-journal"><div class="journal-heading"><strong>TRADE PERFORMANCE</strong><div class="journal-heading-actions"><span>'+allJournal.length+' records</span>'+periodMenu+'</div></div><div class="journal-stats"><div><small>TODAY · WIN RATE</small><b>'+todayRate.toFixed(1)+'%</b><small>'+todayWins+' wins · '+todayLosses+' losses</small></div><div><small>ALL-TIME · WIN RATE</small><b>'+winRate.toFixed(1)+'%</b><small>'+wins+' wins · '+losses+' losses</small></div><div><small>ACTIVE TRADES</small><b>'+openTrades+'</b><small>Still monitored</small></div></div>'+activeJournalPanel+'<div class="journal-periods">'+grouped+'</div><p class="journal-disclaimer">WIN/LOSS uses Analyzer Pro planned TP/SL levels, not broker-account cash P&amp;L.</p></section>';
   $("journalContent").innerHTML=journalPanel;
   connectJournalLiveFeed(activeJournal);
-  const board='<div class="market-rank-head"><strong>POST-SWEEP OPPORTUNITIES</strong><span>16 markets scanned · Stage 3 confirmed · Stage 5 window live</span></div><div class="market-rank-board">'+(rows||'<div class="panel"><strong>No eligible post-sweep opportunities yet.</strong><p class="sub">All 16 markets continue scanning in the background. A market appears here only after a confirmed liquidity sweep and while its Stage 5 entry window remains live. Stage 4 progress is not confirmation until the required M5 candle closes beyond structure.</p></div>')+'</div>';
+  const allMarketRows=results.map(x=>{
+    const stages=Array.isArray(x?.stages)?x.stages:[];
+    const progress=Number(x?.progress||0).toFixed(2)+"%";
+    const stageCount=Number(x?.completedStages||0)+"/6";
+    const status=String(x?.status||"FEED DELAYED");
+    const detail=stages.length===6?renderSignalCard(x):'<div class="panel"><strong>'+escHtml(status)+'</strong><p class="sub">'+escHtml(x?.reason||"No fresh market data returned.")+'</p></div>';
+    return '<details class="market-rank-expand"><summary><span class="market-rank-number">·</span><span class="market-rank-summary-name">'+escHtml(x?.symbol||"Unknown")+'<small>'+escHtml(status)+' · '+stageCount+' stages</small></span><span class="market-rank-value">'+progress+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+detail+'</div></details>';
+  }).join("");
+  const board='<div class="market-rank-head"><strong>POST-SWEEP OPPORTUNITIES</strong><span>Live setups · leader stays pinned until Stage 6</span></div><div class="market-rank-board">'+(rows||'<div class="panel"><strong>No eligible post-sweep opportunities yet.</strong><p class="sub">All 16 markets continue scanning below. A market enters this ranked section after a confirmed liquidity sweep. Its position remains stable while the setup progresses; Stage 6 validation releases the top slot.</p></div>')+'</div><details class="all-markets-monitor"><summary>ALL 16 MARKETS · LIVE SCAN <span>'+results.length+'/16 returned</span></summary><div class="market-rank-board">'+(allMarketRows||'<div class="panel">Waiting for market scans.</div>')+'</div></details>';
   const ready=valid.filter(x=>x.planReady===true&&(x.direction==="BUY"||x.direction==="SELL"));
   $("signalCards").innerHTML=board+(ready.length?'<details class="liquidity-details"><summary>Validated entry plans · '+ready.length+'</summary>'+ready.map((x,i)=>'<div class="signal-rank-label">VALID ENTRY '+(i+1)+'</div>'+renderSignalCard(x,true)).join("")+'</details>':'<div class="panel"><strong>WAIT · No fully validated entry.</strong><p class="sub">All six sequential stages and the active session profile are required.</p></div>')+(weekendClosed.length?'<div class="panel"><strong>MARKET CLOSED · WEEKEND ('+weekendClosed.length+')</strong><p class="sub">'+weekendClosed.map(x=>escHtml(x.symbol+": Waiting for its next market session.")).join("<br>")+'</p></div>':"")+(unavailable.length?'<div class="panel"><strong>FEED DELAYED ('+unavailable.length+')</strong><p class="sub">'+unavailable.map(x=>escHtml(x.symbol+": "+(x.reason||"Provider data stale"))).join("<br>")+'</p></div>':"");
   const stamp=new Date(data.timestamp||Date.now());$("signalUpdated").textContent="Last Worker scan "+new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(stamp)+" EAT";
