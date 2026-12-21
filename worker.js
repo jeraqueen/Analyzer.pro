@@ -218,12 +218,12 @@ async function handleChat(request, env) {
  const contents=[];
  for(const item of messages){const role=item?.role==="assistant"?"model":"user";const value=String(item?.text||"").trim();if(value)contents.push({role,parts:[{text:value.slice(0,6000)}]})}
  if(!contents.length||contents[contents.length-1].role!=="user")return json({error:"Write a message first."},400);
- const models=[...new Set([env.GEMINI_MODEL,"gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,3);
+ const models=[...new Set([env.GEMINI_MODEL,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite"].filter(Boolean))];
  const failures=[];
  for(const model of models){
   try{
    const endpoint="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY);
-   const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"You are Gemini inside Analyzer Pro. Answer general questions too. For market questions, use the LIVE ANALYZER PRO MARKET DATA included in the system instruction as your chart context. Never say you cannot access live data when a valid snapshot is supplied. Never claim a feed is live if unavailable. Distinguish observed candle facts from interpretation, explain uncertainty, and never promise profits.\\n\\n"+marketInstruction}]},contents,generationConfig:{temperature:0.4,maxOutputTokens:3500}}),signal:AbortSignal.timeout(18000)});
+   const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"You are Gemini inside Analyzer Pro. Answer general questions too. For market questions, use the LIVE ANALYZER PRO MARKET DATA included in the system instruction as your chart context. Never say you cannot access live data when a valid snapshot is supplied. Never claim a feed is live if unavailable. Distinguish observed candle facts from interpretation, explain uncertainty, and never promise profits.\\n\\n"+marketInstruction}]},contents,generationConfig:{maxOutputTokens:3500}}),signal:AbortSignal.timeout(18000)});
    const data=await response.json().catch(()=>({}));
    if(!response.ok){const detail=data?.error?.message||"HTTP "+response.status;failures.push(model+": "+detail);if([401,403].includes(response.status))return json({error:"Gemini API key was rejected. Check the GEMINI_API_KEY secret in Cloudflare.",detail},502);continue}
    const answer=(data.candidates?.[0]?.content?.parts||[]).map(part=>typeof part.text==="string"?part.text:"").filter(Boolean).join("\n").trim();
@@ -253,7 +253,10 @@ async function handleChat(request, env) {
    failures.push(model+": no text response");
   }catch(error){failures.push(model+": "+String(error.message||error))}
  }
- return json({error:"All configured Gemini models failed. The assistant tried "+models.length+" model versions.",detail:failures.slice(-5).join(" | ").slice(0,900)},502);
+ console.error("Analyzer Pro Gemini chat exhausted model fallbacks",JSON.stringify({models,failures:failures.slice(-5)}));
+ const detail=failures.slice(-5).join(" | ").slice(0,900);
+ const rateLimited=/429|quota|rate limit|resource_exhausted/i.test(detail);
+ return json({error:rateLimited?"Gemini rate limit or quota reached. Wait briefly and retry.":"Gemini could not complete the request using the available models.",code:rateLimited?"GEMINI_RATE_LIMIT":"GEMINI_UPSTREAM_FAILURE",detail,retryable:true},502);
 }
 async function handleAnalyze(request, env) {
   const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"};
