@@ -47,15 +47,28 @@ export class ScannerStateDO {
     const currentJournal = JSON.parse(current.journal);
     const incomingJournal = Array.isArray(body.journal) ? body.journal : currentJournal;
     const terminalStatuses = new Set(["WIN", "LOSS", "UNVERIFIED", "VOID"]);
-    const currentById = new Map(currentJournal.filter(x => x?.setupId).map(x => [x.setupId, x]));
-    const mergedJournal = incomingJournal.map(item => {
-      const saved = item?.setupId ? currentById.get(item.setupId) : null;
-      // A delayed scan must never reopen or overwrite a terminal journal result.
-      return saved && terminalStatuses.has(saved.status) && item.status === "OPEN" ? saved : item;
-    });
-    for (const saved of currentJournal) {
-      if (saved?.setupId && terminalStatuses.has(saved.status) && !mergedJournal.some(x => x?.setupId === saved.setupId)) mergedJournal.push(saved);
+    const journalKey = item => item?.setupId
+      ? "setup:" + item.setupId
+      : "legacy:" + [item?.symbol || "", item?.createdAt || item?.at || "", item?.status || "", item?.reason || ""].join("|");
+    // Merge as an append-only journal: a partial or delayed scanner payload may
+    // update a record, but it must never erase an older trade from durable history.
+    const mergedByKey = new Map(currentJournal.map(item => [journalKey(item), item]));
+    for (const item of incomingJournal) {
+      const key = journalKey(item), saved = mergedByKey.get(key);
+      if (!saved) {
+        mergedByKey.set(key, item);
+        continue;
+      }
+      // Terminal outcomes are immutable; stale OPEN scans cannot reopen them.
+      if (terminalStatuses.has(saved.status)) {
+        mergedByKey.set(key, saved);
+      } else {
+        mergedByKey.set(key, { ...saved, ...item });
+      }
     }
+    const mergedJournal = [...mergedByKey.values()]
+      .sort((a, b) => Number(a.createdAt || a.at || 0) - Number(b.createdAt || b.at || 0))
+      .slice(-1000);
     const state = {
       modes: body.modes && typeof body.modes === "object" ? body.modes : JSON.parse(current.modes),
       setups: body.setups && typeof body.setups === "object" ? body.setups : JSON.parse(current.setups),
