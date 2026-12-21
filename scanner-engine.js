@@ -298,10 +298,9 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       const zoneBars = m5.filter(c => c.time >= Number(confirmedShift.candle?.time || 0));
       const touchedBars = zoneBars.filter(c => c.high >= selectedZone.low && c.low <= selectedZone.high);
       const lastTouch = touchedBars.at(-1);
-      const barsAfterTouch = lastTouch ? zoneBars.filter(c => c.time > lastTouch.time) : [];
-      const continuation = barsAfterTouch.at(-1);
+      const continuation = lastTouch ? zoneBars.filter(c => c.time >= lastTouch.time).at(-1) : null;
       const expiryBuffer = Math.max(atr5 * 0.15, 1e-9);
-      entryWindowExpired = !!continuation && (direction === "BUY"
+      entryWindowExpired = !!lastTouch && !inside && !!continuation && (direction === "BUY"
         ? continuation.close > selectedZone.high + expiryBuffer
         : continuation.close < selectedZone.low - expiryBuffer);
       stages[4] = entryWindowExpired
