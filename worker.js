@@ -500,6 +500,11 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(stub){try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}}
       const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
+      // Never restore a setup whose journal trade has already reached TP or SL.
+      if(activeId&&journal.some(x=>x.setupId===activeId&&x.status!=="OPEN")){
+        delete setups.__active;
+        previous=null;
+      }
       if(previous&&previous.session!==session){
         previous.status="PAUSED";
         previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
@@ -550,6 +555,21 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         if(result.setup)result.setup.status="BLOCKED";
       }
       preserveConfirmedStageHistory(result, previous);
+      // Candle history can rediscover an old sweep after its trade has closed.
+      // Keep that result in Journal, but reset the market to Stage 1 rather than
+      // ranking the same completed plan as a new opportunity.
+      const completedSetup=result.setupId&&journal.find(x=>x.setupId===result.setupId&&x.status!=="OPEN");
+      if(completedSetup){
+        result.stages=(result.stages||[]).map((s,i)=>i===0
+          ? {...s,progress:1,confirmed:true,status:"CONFIRMED"}
+          : {...s,progress:0,confirmed:false,status:"WAITING",detail:"WAITING · previous setup already "+completedSetup.status+"; scanning for fresh liquidity."});
+        const resetProgress=calculateProgress(result.stages);
+        result.progress=resetProgress.progress;
+        result.completedStages=resetProgress.completedStages;
+        result.setupId=null;result.setup=null;result.plan=null;result.planReady=false;
+        result.direction="WAIT";result.status="MONITORING";result.grade="C";result.alertEligible=false;
+        result.reason="Previous setup "+completedSetup.status+" · saved in Journal. Market reset to Stage 1 and is scanning for a new setup.";
+      }
       if(previous&&["PAUSED","FEED DELAYED"].includes(result.status)){
         const reason=result.reason||"Context gate paused the setup.";
         const history=previous.history||[],last=history.at(-1);
