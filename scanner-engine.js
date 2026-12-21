@@ -292,17 +292,31 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       retracement = clamp(retrace / 0.85);
       entryZone = { low: selectedZone.low, high: selectedZone.high, source: selectedZone.source };
       const reached = inside && depthValid;
-      stages[4] = prior.lockedStages?.[4]?.confirmed
-        ? { ...prior.lockedStages[4] }
-        : stage(STAGE_NAMES[4], reached ? 1 : Math.max(0.01, Math.min(0.9999, inside ? 0.95 : 1 - distanceToZone(selectedZone) / Math.max(atr5 * 2, 1e-9))), reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : "Tracking " + selectedZone.source + " · retracement depth " + (retrace * 100).toFixed(2) + "% · waiting for price to enter the zone (5–85% impulse retracement).", "M5");
+      // A retracement is an expiring opportunity, not a permanent signal.
+      // Once M5 price has touched the zone and subsequently continued away
+      // beyond its far edge, the original entry window has passed.
+      const zoneBars = m5.filter(c => c.time >= Number(confirmedShift.candle?.time || 0));
+      const touchedBars = zoneBars.filter(c => c.high >= selectedZone.low && c.low <= selectedZone.high);
+      const lastTouch = touchedBars.at(-1);
+      const barsAfterTouch = lastTouch ? zoneBars.filter(c => c.time > lastTouch.time) : [];
+      const continuation = barsAfterTouch.at(-1);
+      const expiryBuffer = Math.max(atr5 * 0.15, 1e-9);
+      const entryWindowExpired = !!continuation && (direction === "BUY"
+        ? continuation.close > selectedZone.high + expiryBuffer
+        : continuation.close < selectedZone.low - expiryBuffer);
+      stages[4] = entryWindowExpired
+        ? { ...stage(STAGE_NAMES[4], 1, true, "ENTRY WINDOW PASSED · price touched the " + selectedZone.source + " and then continued beyond the zone. Do not enter late; wait for a fresh setup.", "M5"), status: "EXPIRED" }
+        : prior.lockedStages?.[4]?.confirmed
+          ? { ...prior.lockedStages[4] }
+          : stage(STAGE_NAMES[4], reached ? 1 : Math.max(0.01, Math.min(0.9999, inside ? 0.95 : 1 - distanceToZone(selectedZone) / Math.max(atr5 * 2, 1e-9))), reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : "Tracking " + selectedZone.source + " · retracement depth " + (retrace * 100).toFixed(2) + "% · waiting for price to enter the zone (5–85% impulse retracement).", "M5");
       const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
-      if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
+      if (invalid) stages[4] = { ...stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5"), status: "INVALIDATED" };
     } else {
       stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · no usable M5 FVG or opposing order block found after the confirmed shift.", "M5");
     }
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · confirmed M5 structure shift required.", "M5");
   let plan = prior.planReady && prior.plan ? prior.plan : null;
-  if (stages[4].confirmed && !monitorOnly) {
+  if (stages[4].confirmed && stages[4].status !== "EXPIRED" && !monitorOnly) {
     const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
     const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
     const stop = sign > 0 ? confirmedSweep.extreme - buffer : confirmedSweep.extreme + buffer;
@@ -324,9 +338,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       ? { ...prior.lockedStages[5] }
       : stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
     if (valid && !prior.lockedStages?.[5]?.confirmed) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
-  } else stages[5] = stage(STAGE_NAMES[5], 0, false, monitorOnly ? "MONITOR ONLY · dead zone; M1 trade validation and entries resume in an active session." : "WAITING · entry-zone retracement not confirmed.", "M1");
+  } else stages[5] = stage(STAGE_NAMES[5], 0, false, stages[4].status === "EXPIRED" ? "WAITING · the entry window has passed; no late entry. Scanning for fresh liquidity." : monitorOnly ? "MONITOR ONLY · dead zone; M1 trade validation and entries resume in an active session." : "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
-  if (zoneInvalidated || sweepWasInvalidated) plan = null;
+  const entryWindowExpired = stages[4]?.status === "EXPIRED";
+  if (zoneInvalidated || sweepWasInvalidated || entryWindowExpired) plan = null;
   for (let i = 1; i < 6; i++) {
     if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
   }
@@ -340,12 +355,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const gradeRank = { C: 0, B: 1, A: 2 };
   const alertEligible = !monitorOnly && mode === "LIVE" && gradeRank[grade] >= gradeRank[profile.minGrade];
   return {
-    symbol, direction: plan ? direction : "WAIT", setupDirection: direction, setupId, status: plan ? "ENTRY READY" : "MONITORING",
-    session, mode, grade, profile, progress, completedStages, alertEligible, stages, planReady: !!plan, plan,
+    symbol, direction: plan && !entryWindowExpired ? direction : "WAIT", setupDirection: direction, setupId, status: entryWindowExpired ? "ENTRY WINDOW PASSED" : plan ? "ENTRY READY" : "MONITORING",
+    session, mode, grade, profile, progress, completedStages, alertEligible: alertEligible && !entryWindowExpired, stages, planReady: !!plan && !entryWindowExpired, plan: entryWindowExpired ? null : plan, entryWindowExpired,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
     liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
     sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
-    entryZone, reason: contextReason, setup, startDistance, pool: chosen
+    entryZone, reason: entryWindowExpired ? "Entry window passed · price has already retraced and continued. No late entry; scanning for fresh liquidity." : contextReason, setup, startDistance, pool: chosen
   };
 }
 export { DEFAULT_MODES, PROFILE, STAGE_NAMES, sessionAt };
