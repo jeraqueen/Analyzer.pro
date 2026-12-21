@@ -108,7 +108,7 @@ function renderGeminiChart(target,chartData){
  const last=bars.at(-1),direction=(plan||preview)?((plan||preview).direction==='BUY'?'LONG':'SHORT'):'WAIT';
  const chartEnd=L+(R-L)*.68;
  const pathPlan=plan||preview;
- if(activeLiquidity){
+ if(activeLiquidity&&chartData.structure&&Number.isFinite(Number(chartData.structure.breakLevel))&&chartData.sweep&&Number.isFinite(Number(chartData.sweep.extreme))){
   const side=String(activeLiquidity.side||"").toUpperCase();
   const pathDirection=chartData.structure?.direction||pathPlan?.direction||(side==="LOW"?"BUY":"SELL");
   const buy=pathDirection==="BUY";
@@ -202,10 +202,12 @@ async function getGeminiMarketContext(symbol) {
    if(!res.ok||data.error)throw Error(data.error||"Market feed unavailable");
    const bars=Array.isArray(data.bars)?data.bars:[];
    if(!bars.length)throw Error("No valid candles returned");
-   return {interval,source:data.source||"Analyzer Pro market feed",bars:bars.slice(-60).map(b=>({time:new Date(Number(b.time)*1000).toISOString(),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume??null})),latestClose:bars.at(-1).close,latestCandleTime:new Date(Number(bars.at(-1).time)*1000).toISOString()};
+   const latest=bars.at(-1),ageSeconds=Math.floor(Date.now()/1000)-Number(latest.time),maxAge=interval==="1m"?90:interval==="5m"?360:interval==="15m"?960:interval==="30m"?1860:interval==="1h"?3660:interval==="4h"?14520:87000;
+   if(!Number.isFinite(ageSeconds)||ageSeconds<0||ageSeconds>maxAge)throw Error("Stale "+interval+" candles · latest candle is "+Math.max(0,ageSeconds)+" seconds old");
+   return {interval,source:data.source||"Analyzer Pro market feed",bars:bars.slice(-60).map(b=>({time:new Date(Number(b.time)*1000).toISOString(),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume??null})),latestClose:latest.close,latestCandleTime:new Date(Number(latest.time)*1000).toISOString()};
   }catch(e){return {interval,error:String(e?.message||e)}}
  }));
- const valid=timeframes.some(x=>Array.isArray(x.bars)&&x.bars.length);let scanner=null;try{const map=Object.fromEntries(timeframes.filter(x=>Array.isArray(x.bars)).map(x=>[x.interval,sigCandles(x.bars)]));scanner=sigSMC(symbol,map)}catch{}return valid?{ok:true,symbol,fetchedAt:new Date().toISOString(),timeframes,scanner}:{ok:false,symbol,error:"All market candle timeframes are unavailable.",timeframes};
+ const valid=timeframes.some(x=>x.interval==="1m"&&Array.isArray(x.bars)&&x.bars.length);let scanner=null;try{const map=Object.fromEntries(timeframes.filter(x=>Array.isArray(x.bars)).map(x=>[x.interval,sigCandles(x.bars)]));scanner=sigSMC(symbol,map)}catch{}return valid?{ok:true,symbol,fetchedAt:new Date().toISOString(),timeframes,scanner}:{ok:false,symbol,error:"A fresh 1m candle feed is required before displaying the live chart.",timeframes};
 }
 async function handleChat(request, env) {
  const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"};
@@ -253,7 +255,7 @@ async function handleChat(request, env) {
       const current=Number(bars.at(-1).close);
       const target=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>current:Number(x.price)<current)).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current))[0]:null;
       const stageFourPreview=structure&&rawSweep&&target?{direction,entry:Number(structure.breakLevel),stopLoss:direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer,takeProfit:Number(target.price),label:"STRUCTURE PREVIEW · NOT ENTRY CONFIRMED"}:null;
-      chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,bars,activeLiquidity,referenceLevels,sweep:rawSweep,structure,stageFourPreview,plan:cleanPlan}:null;
+      chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,candleSource:oneMinute?.source||"Unknown",latestCandleTime:oneMinute?.latestCandleTime||null,bars,activeLiquidity,referenceLevels,sweep:rawSweep,structure,stageFourPreview,plan:cleanPlan}:null;
     }
     return json({text:answer,model,provider:"Google Gemini",chart},200);
    }
