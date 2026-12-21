@@ -620,8 +620,22 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
       const expiredSetups=Object.values(setups).filter(x=>x&&((x.status==="EXPIRED")||String(x.status||"").includes("ENTRY WINDOW PASSED"))&&x.direction&&x.session).slice(-100);
-      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups},now);
-      preserveConfirmedStageHistory(result, previous);
+      let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups},now);
+      // When an entry window expires, archive that exact pool immediately and
+      // rescan this same market against fresh liquidity in the same Worker pass.
+      // Do not let the expired setup occupy a ranked opportunity slot.
+      const expiredOpenForSymbol=journal.some(x=>x&&x.symbol===symbol&&x.status==="OPEN");
+      if(result.entryWindowExpired&&!expiredOpenForSymbol&&result.setup){
+        const expiredRecord={...result.setup,status:"EXPIRED",expiredAt:now,updatedAt:now,
+          history:[...(result.setup.history||[]),{type:"EXPIRED",reason:"Entry window passed; pool archived and fresh liquidity scan started.",at:now}]};
+        setups[expiredRecord.id]=expiredRecord;
+        delete setups.__active;
+        previous=null;
+        const excluded=[...expiredSetups,{...expiredRecord,direction:expiredRecord.direction,session:expiredRecord.session,expiredAt:now,updatedAt:now}];
+        result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:null,expiredSetups:excluded},now);
+      }else{
+        preserveConfirmedStageHistory(result, previous);
+      }
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
       const journalSetupId=result.setupId||previous?.id||activeId||null;
