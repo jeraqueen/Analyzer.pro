@@ -314,7 +314,16 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · no usable M5 FVG or opposing order block found after the confirmed shift.", "M5");
     }
   } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · confirmed M5 structure shift required.", "M5");
-  let plan = prior.planReady && prior.plan ? prior.plan : null;
+  const planMeetsRR = p => {
+    if (!p || !["BUY","SELL"].includes(String(p.direction||"").toUpperCase())) return false;
+    const entry=Number(p.entry), stop=Number(p.stopLoss), target=Number(p.takeProfit);
+    if (![entry,stop,target].every(Number.isFinite)) return false;
+    const buy=String(p.direction).toUpperCase()==="BUY";
+    if (buy ? !(stop<entry&&target>entry) : !(target<entry&&stop>entry)) return false;
+    const risk=Math.abs(entry-stop), reward=Math.abs(target-entry);
+    return risk>0 && reward/risk>=profile.minRR;
+  };
+  let plan = prior.planReady && planMeetsRR(prior.plan) ? prior.plan : null;
   if (stages[4].confirmed && stages[4].status !== "EXPIRED" && !monitorOnly) {
     const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
     const buffer = Math.max(atrOf(m1) * 0.08, atr5 * 0.03);
@@ -340,6 +349,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, stages[4].status === "EXPIRED" ? "WAITING · the entry window has passed; no late entry. Scanning for fresh liquidity." : monitorOnly ? "MONITOR ONLY · dead zone; M1 trade validation and entries resume in an active session." : "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
   if (zoneInvalidated || sweepWasInvalidated || entryWindowExpired) plan = null;
+  if (plan && !planMeetsRR(plan)) plan = null;
+  if (!plan && stages[5]?.confirmed && !monitorOnly) {
+    stages[5] = stage(STAGE_NAMES[5], 0, false, "REJECTED · opposing liquidity cannot provide the minimum " + profile.minRR.toFixed(2) + ":1 reward-to-risk. Keep scanning for another liquidity setup.", "M1");
+  }
   for (let i = 1; i < 6; i++) {
     if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
   }
