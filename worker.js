@@ -516,8 +516,9 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         const entry=Number(monitoredPlan.entry),sl=Number(monitoredPlan.stopLoss),tp=Number(monitoredPlan.takeProfit),sign=monitoredPlan.direction==="BUY"?1:-1;
         const risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),signedMove=(monitorPrice-entry)*sign;
         if(entry>0&&risk>0&&reward>0){
-          const rMultiple=signedMove/risk,targetProgress=signedMove/reward*100;
           const hitTarget=signedMove>=reward,hitStop=signedMove<=-risk;
+          const rMultiple=hitTarget?reward/risk:hitStop?-1:signedMove/risk;
+          const targetProgress=Math.max(0,Math.min(100,signedMove/reward*100));
           const status=hitTarget?"TAKE PROFIT REACHED":hitStop?"STOP LOSS REACHED":signedMove>0?"MOVING IN FAVOUR":signedMove<0?"MOVING AGAINST":"AT ENTRY";
           const adverseDistance=monitoredPlan.direction==="BUY"?monitorPrice-sl:sl-monitorPrice;
           const adversePct=Math.max(0,Math.min(100,(risk-adverseDistance)/risk*100));
@@ -576,6 +577,17 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           journalRecord.finalR=Number(result.tradeMonitor.rMultiple);
           journalRecord.currentPrice=undefined;journalRecord.liveStatus=undefined;
           journalRecord.liveR=undefined;journalRecord.targetProgressPercent=undefined;
+          const closedId=journalRecord.setupId,closedStatus=journalRecord.status;
+          const closedSetup=setups[closedId]||previous||{};
+          closedSetup.status=closedStatus;
+          closedSetup.closedAt=now;
+          closedSetup.exitPrice=journalRecord.exitPrice;
+          closedSetup.history=[...(closedSetup.history||[]),{type:closedStatus,reason:closedStatus==="WIN"?"Take-profit level reached. Trade closed as a win.":"Stop-loss level reached. Trade closed as a loss.",at:now,price:journalRecord.exitPrice}];
+          setups[closedId]=closedSetup;
+          if(setups.__active===closedId)delete setups.__active;
+          result.status="TRADE CLOSED · "+closedStatus;
+          result.reason=closedStatus==="WIN"?"Take-profit reached. WIN saved to the journal. Scanning for a fresh setup on the next market scan.":"Stop-loss reached. LOSS saved to the journal. Scanning for a fresh setup on the next market scan.";
+          result.alertEligible=false;
         }
       }
       result.journalLive=journalRecord&&journalRecord.status==="OPEN"?{currentPrice:journalRecord.currentPrice,liveStatus:journalRecord.liveStatus,liveR:journalRecord.liveR,targetProgressPercent:journalRecord.targetProgressPercent}:null;
