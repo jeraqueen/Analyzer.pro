@@ -35,7 +35,10 @@ const biasOf = bars => {
 };
 const atrOf = bars => avg((bars || []).slice(-14), x => Math.max(x.high - x.low, Math.abs(x.high - x.close), Math.abs(x.low - x.close)));
 const stage = (name, progress, confirmed, detail, timeframe) => ({
-  name, progress: confirmed ? 100 : Math.round(clamp(progress) * 100),
+  // An unconfirmed stage must never display 100%. This prevents a near-perfect
+  // M1 validation score from masquerading as a completed trade and then
+  // appearing to regress on the next scan. Only confirmed stages are 100%.
+  name, progress: confirmed ? 100 : Math.min(99, Math.round(clamp(progress) * 100)),
   confirmed: !!confirmed, status: confirmed ? "CONFIRMED" : progress > 0 ? "BUILDING" : "WAITING",
   detail, timeframe
 });
