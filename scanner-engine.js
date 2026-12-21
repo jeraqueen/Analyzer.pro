@@ -274,7 +274,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     : stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond structure with displacement and FVG." : "Structure development · live M1 price relative to the M5 break level; confirmation still requires a completed M5 close, displacement and FVG.", "M5");
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
-  let retracement = 0, entryZone = prior.entryZone || null;
+  let retracement = 0, entryZone = prior.entryZone || null, entryWindowExpired = false;
   if (confirmedShift) {
     const shiftIndex = m5.findIndex(c => c.time === confirmedShift.candle?.time);
     const priorBars = shiftIndex > 0 ? m5.slice(Math.max(0, shiftIndex - 8), shiftIndex) : [];
@@ -301,7 +301,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       const barsAfterTouch = lastTouch ? zoneBars.filter(c => c.time > lastTouch.time) : [];
       const continuation = barsAfterTouch.at(-1);
       const expiryBuffer = Math.max(atr5 * 0.15, 1e-9);
-      const entryWindowExpired = !!continuation && (direction === "BUY"
+      entryWindowExpired = !!continuation && (direction === "BUY"
         ? continuation.close > selectedZone.high + expiryBuffer
         : continuation.close < selectedZone.low - expiryBuffer);
       stages[4] = entryWindowExpired
