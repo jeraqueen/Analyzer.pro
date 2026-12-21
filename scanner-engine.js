@@ -231,8 +231,13 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
+  const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
   const eligible = pools.filter(p => p.side === side);
-  const rankedBase = eligible.map(p => {
+  const rankedBase = eligible.filter(p => !expiredSetups.some(x => {
+    const tolerance = Math.max(atr5 * 0.5, Math.abs(Number(x.poolPrice) || 1) * 0.00005);
+    const samePool = x.poolLabel === p.label && Math.abs(Number(x.poolPrice) - p.price) <= tolerance;
+    return samePool && Number(p.formedAt || 0) <= Number(x.updatedAt || x.expiredAt || nowSeconds);
+  })).map(p => {
     const distance=Math.abs(price-p.price);
     const quality=clamp(p.quality*(1+Math.min(0.5,(p.touches-1)*0.12)));
     const confidence=clamp(p.touches>=2?1:0.65);
@@ -315,7 +320,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
         ? continuation.close > selectedZone.high + expiryBuffer
         : continuation.close < selectedZone.low - expiryBuffer);
       stages[4] = entryWindowExpired
-        ? { ...stage(STAGE_NAMES[4], 1, true, "ENTRY WINDOW PASSED · price touched the " + selectedZone.source + " and then continued beyond the zone. Do not enter late; wait for a fresh setup.", "M5"), status: "EXPIRED" }
+        ? { ...stage(STAGE_NAMES[4], 0, false, "ENTRY WINDOW PASSED · this setup is closed. Do not enter late; the scanner is excluding this swept pool and selecting fresh liquidity.", "M5"), status: "EXPIRED" }
         : prior.lockedStages?.[4]?.confirmed
           ? { ...prior.lockedStages[4] }
           : stage(STAGE_NAMES[4], reached ? 1 : Math.max(0.01, Math.min(0.9999, inside ? 0.95 : 1 - distanceToZone(selectedZone) / Math.max(atr5 * 2, 1e-9))), reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : "Tracking " + selectedZone.source + " · retracement depth " + (retrace * 100).toFixed(2) + "% · waiting for price to enter the zone (5–85% impulse retracement).", "M5");
@@ -365,7 +370,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     stages[5] = stage(STAGE_NAMES[5], 0, false, "REJECTED · opposing liquidity cannot provide the minimum " + profile.minRR.toFixed(2) + ":1 reward-to-risk. Keep scanning for another liquidity setup.", "M1");
   }
   for (let i = 1; i < 6; i++) {
-    if (!stages[i - 1].confirmed) stages[i] = stage(STAGE_NAMES[i], 0, false, "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
+    if (!stages[i - 1].confirmed) {
+      const expiredPrevious = stages[i - 1]?.status === "EXPIRED";
+      stages[i] = stage(STAGE_NAMES[i], 0, false, expiredPrevious
+        ? "WAITING · the previous entry window expired. A fresh liquidity setup must progress through the stages before M1 validation."
+        : "WAITING · Stage " + i + " is not confirmed.", stages[i].timeframe);
+    }
   }
   const calculatedProgress=calculateProgress(stages);
   const completed=calculatedProgress.completedStages,progress=calculatedProgress.progress;
