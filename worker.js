@@ -582,7 +582,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
       const journalSetupId=result.setupId||previous?.id||activeId||null;
-      const openJournalTrade=journal.find(x=>x.status==="OPEN"&&(x.setupId===journalSetupId||(!journalSetupId&&x.symbol===symbol)));
+      const openJournalTrade=journal.find(x=>x.status==="OPEN"&&x.setupId===journalSetupId)||journal.filter(x=>x.status==="OPEN"&&x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt)[0]||null;
       const expiredOpenTrade=result.entryWindowExpired?openJournalTrade:null;
       // An OPEN journal record owns its original plan until TP/SL closes it.
       // Never let a newer scanner setup or a cleared cached setup detach monitoring.
@@ -661,7 +661,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       // Permanent journal: create one record when a plan is first validated,
       // then close it only when the live price reaches its planned TP or SL.
-      const journalId=result.setupId||previous?.id||null;
+      const journalId=openJournalTrade?.setupId||result.setupId||previous?.id||null;
       const journalPlan=result.plan||result.setup?.plan||previous?.plan||null;
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
         journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:journalPlan.takeProfit,riskReward:journalPlan.riskReward},status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
