@@ -168,28 +168,38 @@ function findSweep(bars, pool, direction, fromTime, atr) {
 }
 function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   if (!sweep || !atr) return null;
+  // The MSS trigger is the opposing local swing formed before the sweep.
   const before = bars.filter(x => x.time < sweep.candle.time).slice(-8);
   if (!before.length) return null;
   const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
   const after = bars.filter(x => x.time > sweep.candle.time);
-  const probes = after.length ? after : [bars.at(-1)].filter(Boolean);
-  let candidate = null;
-  for (const c of probes) {
-    const displacement = Math.abs(c.close - c.open);
-    const validClose = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
-    const bodyScore = clamp(displacement / Math.max(atr * threshold, 1e-9));
-    const prior = bars[bars.indexOf(c) - 2];
+  const live = Number(livePrice);
+  const lastAfter = after.at(-1) || null;
+  const triggerDistance = Number.isFinite(live) ? Math.abs(breakLevel-live) : Math.abs(breakLevel-(bars.at(-1)?.close ?? breakLevel));
+  const liveBeyond = Number.isFinite(live) && (direction === "BUY" ? live > breakLevel : live < breakLevel);
+  const liveProgress = clamp(1-triggerDistance/Math.max(atr*3,1e-9));
+  let candidate = {
+    candle: lastAfter || bars.at(-1), breakLevel, fvg:null,
+    score: Math.min(0.95, liveProgress*0.75), confirmed:false,
+    triggerDistance, livePrice:Number.isFinite(live)?live:null,
+    liveBeyond, closeBeyond:false, displacement:0,
+    requiredDisplacement:atr*Math.max(0.42,threshold*0.82)
+  };
+  for (const c of after) {
+    const displacement = Math.abs(c.close-c.open);
+    const closeBeyond = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
+    const prior = bars[bars.indexOf(c)-2];
     const fvg = prior && (direction === "BUY" ? c.low > prior.high : c.high < prior.low);
-    const advance = direction === "BUY" ? c.close - sweep.extreme : sweep.extreme - c.close;
-    const directionalProgress = clamp(advance / Math.max(atr * 2, 1e-9));
-    const breakProximity = clamp(1 - Math.abs(breakLevel - c.close) / Math.max(atr * 5, 1e-9));
-    const liveBreakProgress=Number.isFinite(Number(livePrice))?clamp(1-Math.abs(breakLevel-Number(livePrice))/Math.max(atr*3,1e-9)):0;
-    const score = 0.30 * breakProximity + 0.25 * directionalProgress + 0.20 * bodyScore + 0.10 * (fvg ? 1 : 0) + 0.15 * liveBreakProgress;
-    // A completed M5 displacement close through structure confirms MSS.
-    // FVG is recorded as confluence for the retracement stage, not used to
-    // erase an otherwise valid structure shift.
-    if (validClose && displacement >= atr * Math.max(0.42, threshold * 0.82)) return { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: true };
-    if (validClose || displacement > 0 || score > 0) candidate = { candle: c, breakLevel, fvg: fvg ? (direction === "BUY" ? { low: prior.high, high: c.low } : { low: c.high, high: prior.low }) : null, score, confirmed: false };
+    const advance = direction === "BUY" ? c.close-sweep.extreme : sweep.extreme-c.close;
+    const directionalProgress = clamp(advance/Math.max(atr*2,1e-9));
+    const breakProximity = clamp(1-Math.abs(breakLevel-c.close)/Math.max(atr*5,1e-9));
+    const liveBreakProgress = Number.isFinite(live) ? liveProgress : 0;
+    const bodyScore = clamp(displacement/Math.max(atr*threshold,1e-9));
+    const score = Math.min(0.95,0.30*breakProximity+0.25*directionalProgress+0.20*bodyScore+0.10*(fvg?1:0)+0.15*liveBreakProgress);
+    const info = {candle:c,breakLevel,fvg:fvg?(direction==="BUY"?{low:prior.high,high:c.low}:{low:c.high,high:prior.low}):null,score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
+    // Confirmation requires an M5 candle close through the trigger with displacement.
+    if (closeBeyond && displacement >= info.requiredDisplacement) return {...info,confirmed:true};
+    candidate = info;
   }
   return candidate;
 }
@@ -285,9 +295,31 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
   const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR, price) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
-  else stages[3] = prior.lockedStages?.[3]?.confirmed
-    ? { ...prior.lockedStages[3] }
-    : stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed, shift?.confirmed ? "M5 close beyond local structure with sufficient displacement; FVG is optional confluence." : "Structure developing · waiting for a completed M5 close beyond the local break level with sufficient displacement; FVG is optional.", "M5");
+  else if (prior.lockedStages?.[3]?.confirmed) stages[3] = { ...prior.lockedStages[3] };
+  else {
+    const trigger = shift?.breakLevel;
+    const distance = Number.isFinite(Number(shift?.triggerDistance)) ? Number(shift.triggerDistance) : null;
+    const closeText = shift?.closeBeyond ? "Latest M5 close is beyond the trigger" : "Latest M5 close has NOT broken the trigger";
+    const liveText = shift?.liveBeyond ? "Live price is beyond the trigger intrabar" : "Live price has not crossed the trigger";
+    const displacementText = shift?.closeBeyond
+      ? "M5 candle body " + Number(shift.displacement||0).toFixed(5) + " / required " + Number(shift.requiredDisplacement||0).toFixed(5)
+      : "A completed M5 close through the trigger is still required";
+    const detail = shift
+      ? "MSS DEVELOPING · trigger " + Number(trigger).toFixed(5) + " · live distance " + (distance===null?"unavailable":distance.toFixed(5)) + " · " + liveText + " · " + closeText + " · " + displacementText + ". Progress is proximity only; not a confirmed shift."
+      : "MSS trigger is being calculated from the pre-sweep M5 swing; no structure confirmation yet.";
+    stages[3] = {
+      ...stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed,
+        shift?.confirmed ? "MSS CONFIRMED · completed M5 candle closed beyond trigger " + Number(trigger).toFixed(5) + " with sufficient displacement. FVG is optional confluence."
+        : detail, "M5"),
+      triggerLevel:Number.isFinite(Number(trigger))?Number(trigger):null,
+      triggerDistance:distance,
+      livePrice:Number.isFinite(Number(shift?.livePrice))?Number(shift.livePrice):null,
+      liveBeyond:!!shift?.liveBeyond,
+      closeBeyond:!!shift?.closeBeyond,
+      displacement:Number(shift?.displacement||0),
+      requiredDisplacement:Number(shift?.requiredDisplacement||0)
+    };
+  }
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
   let retracement = 0, entryZone = prior.entryZone || null, entryWindowExpired = false;
