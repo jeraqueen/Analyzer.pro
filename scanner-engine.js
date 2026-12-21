@@ -143,6 +143,9 @@ function makePools(d, price, now) {
       }
     }
   }
+  // Use a function-wide tolerance for final deduplication and zone sizing.
+  // The per-timeframe tolerance above is intentionally block-scoped to each TF.
+  const tolerance = Math.max(atrOf(m15.slice(-100)) * 0.12, Math.abs(price || 1) * 0.00002);
   return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
     .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
 }
