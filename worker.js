@@ -578,14 +578,15 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
+      let stub=null,state={modes:{...DEFAULT_MODES},setups:{},journal:[]},journal=[];
       try{
-      // Live analysis must not depend on Durable Objects storage availability.
-      // If storage is unavailable/exhausted, scan with an empty ephemeral state.
-      let stub=null;
+      // Load durable journal before candle analysis so a later feed/analysis error
+      // cannot hide previously saved records from the Journal page.
       try{stub=await scannerObjectState(env,symbol)}catch{}
-      let state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
       if(stub){try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}}
-      const setups=state.setups||{},journal=Array.isArray(state.journal)?state.journal:[],activeId=setups.__active||null;
+      const setups=state.setups||{};
+      journal=Array.isArray(state.journal)?state.journal:[];
+      const activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
       // Never restore a setup whose journal trade has already reached TP or SL.
       if(activeId&&journal.some(x=>x.setupId===activeId&&x.status!=="OPEN")){
@@ -738,7 +739,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       return result;
       }catch(error){
         const message=String(error?.message||error||"Unknown scanner error").slice(0,500);
-        return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session,mode:session==="Dead zone"?"OFF":"LIVE",reason:"Symbol scan failed safely: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scan could not complete for this symbol.",timeframe:""})),planReady:false,plan:null,generatedAt:now};
+        return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session,mode:session==="Dead zone"?"OFF":"LIVE",reason:"Symbol scan failed safely: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scan could not complete for this symbol.",timeframe:""})),planReady:false,plan:null,journalEntries:journal.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.createdAt||b.at||0)-Number(a.createdAt||a.at||0)).slice(0,100),journalCount:journal.length,generatedAt:now};
       }
     }));
     results.push(...batch);
