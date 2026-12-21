@@ -215,8 +215,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
   const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
   if (session === "Asian" && !asianHigh && new Date(nowSeconds*1000).getUTCHours() < profile.developingAsianMinHours) {
-    stages[1] = stage(STAGE_NAMES[1], 0, false, "Waiting for " + profile.developingAsianMinHours + " hours of developing Asian range.", "M15");
-    return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: "Asian internal liquidity is not tradable until the configured minimum range age.", stages, progress: 16.67, completedStages: 1, lastPrice: price };
+    stages[1] = stage(STAGE_NAMES[1], 0, false, "Developing Asian range is not mature yet. Previous-day, previous-week and swing liquidity remain mapped for monitoring.", "M15");
+    const mappedLiquidity = allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh,distance:p.distance,active:false}));
+    const activePool = mappedLiquidity.find(p=>p.side===(direction==="BUY"?"LOW":"HIGH")) || mappedLiquidity[0] || null;
+    return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "Asian internal range is still forming; continue mapping external liquidity and wait for the minimum range age before considering Asian entries.", stages, progress: 16.67, completedStages: 1, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, liquidityLevels:mappedLiquidity, pool:activePool, planReady:false, plan:null };
   }
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
