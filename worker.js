@@ -581,9 +581,13 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       preserveConfirmedStageHistory(result, previous);
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
-      const expiredOpenTrade=result.entryWindowExpired?journal.find(x=>x.setupId===(result.setupId||previous?.id)&&x.status==="OPEN"):null;
-      const monitoredPlan=result.entryWindowExpired?(expiredOpenTrade?.plan||null):(result.plan||result.setup?.plan||previous?.plan||null);
-      const monitorPrice=Number(candles.livePrice||result.lastPrice);
+      const journalSetupId=result.setupId||previous?.id||activeId||null;
+      const openJournalTrade=journal.find(x=>x.status==="OPEN"&&(x.setupId===journalSetupId||(!journalSetupId&&x.symbol===symbol)));
+      const expiredOpenTrade=result.entryWindowExpired?openJournalTrade:null;
+      // An OPEN journal record owns its original plan until TP/SL closes it.
+      // Never let a newer scanner setup or a cleared cached setup detach monitoring.
+      const monitoredPlan=openJournalTrade?.plan||(result.entryWindowExpired?null:(result.plan||result.setup?.plan||previous?.plan||null));
+      const monitorPrice=Number(candles.livePrice??result.lastPrice);
       if(monitoredPlan&&Number.isFinite(monitorPrice)&&monitorPrice>0){
         const entry=Number(monitoredPlan.entry),sl=Number(monitoredPlan.stopLoss),tp=Number(monitoredPlan.takeProfit),sign=monitoredPlan.direction==="BUY"?1:-1;
         const risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),signedMove=(monitorPrice-entry)*sign;
@@ -595,9 +599,10 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           const adverseDistance=monitoredPlan.direction==="BUY"?monitorPrice-sl:sl-monitorPrice;
           const adversePct=Math.max(0,Math.min(100,(risk-adverseDistance)/risk*100));
           const invalidationDetail=result.setupInvalidated||(result.stages||[]).find(x=>/INVALIDATED/i.test(String(x.detail||"")))?.detail||null;
-          const validity=hitStop?"INVALID · planned stop-loss reached":hitTarget?"COMPLETED · take-profit reached":invalidationDetail?"INVALIDATED · structure broken":"STILL VALID · stop-loss and structure intact";
-          const advice=hitStop||invalidationDetail?"EXIT MANUALLY":hitTarget?"TARGET REACHED":adversePct>=70?"CAUTION · near stop-loss":"HOLD · setup intact";
-          const reason=hitStop?"Price reached or crossed the planned stop-loss. Exit the position manually; Analyzer Pro cannot close broker orders.":hitTarget?"Price reached the planned take-profit. Confirm the result in your broker account.":invalidationDetail?"The scanner detected structural invalidation: "+String(invalidationDetail)+" Review the position and exit manually if still open.":adversePct>=70?"The setup has not broken, but most of its planned risk is being used. Watch closely; the stop-loss remains the hard risk limit.":signedMove<0?"Price is moving against the prediction, but the monitored structure and planned stop-loss remain intact. HOLD only while that remains true.":"Price is moving in the predicted direction or holding near entry; the monitored structure and planned stop-loss remain intact.";
+          const structureCheckAvailable=!!(candles["1m"]?.length&&candles["5m"]?.length&&!errors["1m"]&&!errors["5m"]);
+          const validity=hitStop?"INVALID · planned stop-loss reached":hitTarget?"COMPLETED · take-profit reached":invalidationDetail?"INVALIDATED · structure broken":structureCheckAvailable?"STILL VALID · latest M1/M5 structure checked":"STRUCTURE CHECK DELAYED · M1/M5 feed unavailable";
+          const advice=hitStop||invalidationDetail?"EXIT MANUALLY":hitTarget?"TARGET REACHED":!structureCheckAvailable||adversePct>=70?"CAUTION · verify structure and risk":"HOLD · setup intact";
+          const reason=hitStop?"Price reached or crossed the planned stop-loss. Exit the position manually; Analyzer Pro cannot close broker orders.":hitTarget?"Price reached the planned take-profit. Confirm the result in your broker account.":invalidationDetail?"The scanner detected structural invalidation: "+String(invalidationDetail)+" Review the position and exit manually if still open.":!structureCheckAvailable?"The original open trade is still being monitored against its saved entry, stop and target, but fresh M1/M5 candles are unavailable. Do not treat this as confirmation that structure remains valid; check the broker chart.":adversePct>=70?"The setup has not broken on the latest M1/M5 check, but most of its planned risk is being used. Watch closely; the stop-loss remains the hard risk limit.":signedMove<0?"Price is moving against the prediction. The latest M1/M5 scan has not detected structural invalidation; reassess on every fresh scan.":"Price is moving in the predicted direction or holding near entry; the latest M1/M5 scan has not detected structural invalidation.";
           result.tradeMonitor={direction:monitoredPlan.direction,entry,currentPrice:monitorPrice,stopLoss:sl,takeProfit:tp,movePercent:signedMove/entry*100,rMultiple,targetProgressPercent:targetProgress,progressPercent:rMultiple*100,status,validity,advice,reason,adverseRiskUsedPercent:adversePct,updatedAt:now};
         }
       }
