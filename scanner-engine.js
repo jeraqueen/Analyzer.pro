@@ -8,7 +8,7 @@ const STAGE_NAMES = [
 ];
 const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
-  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","developing Asian internal high/low"] },
+  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.55, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing Asian internal high/low"] },
   London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
   "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.7, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
 };
@@ -193,8 +193,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const contextReason = monitorOnly ? "Dead zone · market analysis only; entries disabled" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
-  if (!contextOk) return { symbol, direction: "WAIT", status: "PAUSED", session, mode, reason: contextReason, stages, progress: 0, completedStages: 0, lastPrice: price, setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds);
+  if (!contextOk) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: contextReason + " · liquidity mapping continues; trade stages require aligned H4/D1 bias.", stages, progress: 0, completedStages: 0, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh,distance:p.distance,active:false})), setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const sourcePatterns={
     "previous NY high/low":/Previous New York/,
     "previous London high/low":/Previous London/,
@@ -214,12 +214,6 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const rangeBars = session === "Asian" ? [] : m15.slice(-20);
   const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
   const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
-  if (session === "Asian" && !asianHigh && new Date(nowSeconds*1000).getUTCHours() < profile.developingAsianMinHours) {
-    stages[1] = stage(STAGE_NAMES[1], 0, false, "Developing Asian range is not mature yet. Previous-day, previous-week and swing liquidity remain mapped for monitoring.", "M15");
-    const mappedLiquidity = allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh,distance:p.distance,active:false}));
-    const activePool = mappedLiquidity.find(p=>p.side===(direction==="BUY"?"LOW":"HIGH")) || mappedLiquidity[0] || null;
-    return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "Asian internal range is still forming; continue mapping external liquidity and wait for the minimum range age before considering Asian entries.", stages, progress: 16.67, completedStages: 1, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, liquidityLevels:mappedLiquidity, pool:activePool, planReady:false, plan:null };
-  }
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
