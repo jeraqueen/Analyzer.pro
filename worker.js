@@ -760,7 +760,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       };
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
         const targetLevels=makeTargets(journalPlan,result.liquidityLevels||[]);
-        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:journalPlan.takeProfit,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
+        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:targetLevels.at(-1)?.price??journalPlan.takeProfit,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
       if(journalRecord&&journalRecord.status==="OPEN"&&result.tradeMonitor){
