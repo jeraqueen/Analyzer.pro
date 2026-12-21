@@ -9,8 +9,8 @@ const STAGE_NAMES = [
 const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
   Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.48, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing Asian internal high/low"] },
-  London: { minRR: 2, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
-  "New York": { minRR: 2, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
+  London: { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
+  "New York": { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
 };
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
