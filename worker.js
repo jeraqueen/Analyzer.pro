@@ -572,23 +572,29 @@ async function handleJournalTick(request,env){
   let state;try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{return Response.json({error:"Journal state unavailable; retry next tick"},{status:503})}
   const journal=Array.isArray(state.journal)?state.journal:[],trade=journal.filter(x=>x.status==="OPEN"&&x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt)[0];
   if(!trade?.plan)return Response.json({ok:true,closed:false,status:"NO_OPEN_TRADE"});
-  const p=trade.plan,entry=Number(p.entry),sl=Number(p.stopLoss),tp=Number(p.takeProfit),sign=trade.direction==="BUY"?1:-1,risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),move=(price-entry)*sign;
-  if(!(entry>0&&risk>0&&reward>0))return Response.json({error:"Saved trade plan is invalid"},{status:409});
-  const status=move<=-risk?"LOSS":move>=reward?"WIN":null;
-  if(!status)return Response.json({ok:true,closed:false,status:"OPEN",price});
+  const p=trade.plan,entry=Number(p.entry),sl=Number(p.stopLoss),sign=trade.direction==="BUY"?1:-1,risk=Math.abs(entry-sl),move=(price-entry)*sign;
+  if(!(entry>0&&risk>0))return Response.json({error:"Saved trade plan is invalid"},{status:409});
+  const targets=Array.isArray(p.targets)?p.targets:[],hits=new Set(Array.isArray(trade.targetHits)?trade.targetHits:[]);
+  for(let i=0;i<targets.length;i++){const level=Number(targets[i]?.price);if(Number.isFinite(level)&&(sign>0?price>=level:price<=level))hits.add(i+1);}
+  trade.targetHits=[...hits].sort((a,b)=>a-b);
+  const finalTarget=targets.length?Number(targets.at(-1).price):Number(p.takeProfit),finalMove=(price-entry)*sign,hitStop=move<=-risk,hitFinal=Number.isFinite(finalTarget)&&(sign>0?price>=finalTarget:price<=finalTarget);
+  trade.targetProgressPercent=Number.isFinite(finalTarget)&&Math.abs(finalTarget-entry)>0?Math.max(0,Math.min(100,finalMove/Math.abs(finalTarget-entry)*100)):0;
+  trade.currentPrice=price;trade.liveR=move/risk;trade.liveStatus=hitStop?"STOP LOSS REACHED":hitFinal?"TP3 REACHED":trade.targetHits.length?"TP"+Math.max(...trade.targetHits)+" HIT":move>=0?"MOVING IN FAVOUR":"MOVING AGAINST";
+  if(!hitStop&&!hitFinal){const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups:state.setups,journal})});if(!saved.ok)return Response.json({error:"Could not save target progress"},{status:503});return Response.json({ok:true,closed:false,status:"OPEN",price,targetHits:trade.targetHits,targetProgressPercent:trade.targetProgressPercent});}
+  const status=hitStop?"LOSS":"WIN";
   const now=Math.floor(Date.now()/1000);
-  trade.status=status;trade.closedAt=now;trade.exitPrice=price;trade.finalR=status==="WIN"?reward/risk:-1;
+  trade.status=status;trade.closedAt=now;trade.exitPrice=price;trade.finalR=status==="WIN"?move/risk:-1;
   trade.currentPrice=undefined;trade.liveStatus=undefined;trade.liveR=undefined;trade.targetProgressPercent=undefined;
-  trade.validity=status==="WIN"?"COMPLETED · take-profit reached":"INVALID · planned stop-loss reached";
+  trade.validity=status==="WIN"?"COMPLETED · final target reached":"INVALID · planned stop-loss reached";
   trade.advice=status==="WIN"?"TARGET REACHED":"EXIT MANUALLY";
-  trade.reason=status==="WIN"?"Live tick reached planned take-profit. Result saved.":"Live tick reached planned stop-loss. Loss saved.";
+  trade.reason=status==="WIN"?"Live tick reached the final saved target. Result saved.":"Live tick reached planned stop-loss. Loss saved.";
   const setups=state.setups&&typeof state.setups==="object"?state.setups:{},setup=setups[trade.setupId]||{};
   setup.status=status;setup.closedAt=now;setup.exitPrice=price;
   setup.history=[...(setup.history||[]),{type:status,reason:status==="WIN"?"Take-profit reached on live tick.":"Stop-loss reached on live tick.",at:now,price}];
   setups[trade.setupId]=setup;if(setups.__active===trade.setupId)delete setups.__active;
   try{const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});if(!saved.ok)throw Error("State save failed");}
   catch(e){return Response.json({error:"Could not persist terminal result: "+String(e.message||e)},{status:503})}
-  return Response.json({ok:true,closed:true,symbol,status,price,finalR:trade.finalR,closedAt:now});
+  return Response.json({ok:true,closed:true,symbol,status,price,finalR:trade.finalR,closedAt:now,targetHits:trade.targetHits});
 }
 async function handleSixStageSignals(env, requestedSymbol=null) {
   if(requestedSymbol&&!SCAN_SYMBOLS.has(requestedSymbol))return Response.json({error:"Unsupported scanner symbol."},{status:400});
@@ -729,9 +735,17 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       // Permanent journal: create one record when a plan is first validated,
       // then close it only when the live price reaches its planned TP or SL.
       const journalId=openJournalTrade?.setupId||result.setupId||previous?.id||null;
-      const journalPlan=result.plan||result.setup?.plan||previous?.plan||null;
+      const journalPlan=openJournalTrade?.plan||result.plan||result.setup?.plan||previous?.plan||null;
+      const makeTargets=(plan,levels=[])=>{
+        const sign=String(plan?.direction||"").toUpperCase()==="BUY"?1:-1,entry=Number(plan?.entry),stop=Number(plan?.stopLoss),risk=Math.abs(entry-stop);
+        const supplied=[...(Array.isArray(plan?.targets)?plan.targets:[]),...["tp1","tp2","tp3"].map((k,i)=>plan?.[k]!=null?{label:"TP"+(i+1),price:plan[k]}:null).filter(Boolean)];
+        const candidates=supplied.length?supplied:levels.filter(x=>String(x.side||"").toUpperCase()===(sign>0?"HIGH":"LOW")).map(x=>({label:x.label,price:x.price}));
+        const seen=new Set();
+        return candidates.map(x=>({label:String(x.label||"Target"),price:Number(x.price)})).filter(x=>Number.isFinite(x.price)&&risk>0&&(sign>0?x.price>entry:x.price<entry)&&Math.abs(x.price-entry)/risk>=1.5&&!seen.has(x.price)&&seen.add(x.price)).sort((a,b)=>sign>0?a.price-b.price:b.price-a.price).slice(0,3);
+      };
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
-        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:journalPlan.takeProfit,riskReward:journalPlan.riskReward},status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
+        const targetLevels=makeTargets(journalPlan,result.liquidityLevels||[]);
+        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:journalPlan.takeProfit,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
       if(journalRecord&&journalRecord.status==="OPEN"&&result.tradeMonitor){
