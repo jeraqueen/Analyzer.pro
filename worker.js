@@ -493,7 +493,9 @@ function preserveConfirmedStageHistory(result, previous) {
   for (let i = 0; i < 6; i++) {
     const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
     if (!locked?.confirmed) continue;
-    if (invalidated && String(stages[i]?.detail || "").includes("INVALIDATED")) {
+    if (stages[i]?.status === "EXPIRED") {
+      stages[i] = { ...locked, status: "EXPIRED", detail: String(stages[i].detail || "ENTRY WINDOW PASSED · do not enter late.") };
+    } else if (invalidated && String(stages[i]?.detail || "").includes("INVALIDATED")) {
       stages[i] = { ...locked, progress: 100, confirmed: true, status: "CONFIRMED",
         detail: String(locked.detail || "Previously confirmed.") + " · Historical confirmation retained; later price action invalidated this setup." };
     } else {
@@ -510,7 +512,7 @@ function preserveConfirmedStageHistory(result, previous) {
     const byIndex = new Map((result.setup.lockedStages || []).map(x => [Number(x.index), x]));
     for (let i = 0; i < 6; i++) {
       const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
-      if (locked?.confirmed) byIndex.set(i, { index: i, ...locked });
+      if (locked?.confirmed) byIndex.set(i, { index: i, ...locked, ...(stages[i]?.status === "EXPIRED" ? { status: "EXPIRED", detail: stages[i].detail } : {}) });
     }
     result.setup.lockedStages = [...byIndex.values()].sort((a,b) => a.index-b.index);
     result.setup.lastProgress = result.progress;
@@ -567,7 +569,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       preserveConfirmedStageHistory(result, previous);
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
-      const monitoredPlan=result.plan||result.setup?.plan||previous?.plan||null;
+      const expiredOpenTrade=result.entryWindowExpired?journal.find(x=>x.setupId===(result.setupId||previous?.id)&&x.status==="OPEN"):null;
+      const monitoredPlan=result.entryWindowExpired?(expiredOpenTrade?.plan||null):(result.plan||result.setup?.plan||previous?.plan||null);
       const monitorPrice=Number(candles.livePrice||result.lastPrice);
       if(monitoredPlan&&Number.isFinite(monitorPrice)&&monitorPrice>0){
         const entry=Number(monitoredPlan.entry),sl=Number(monitoredPlan.stopLoss),tp=Number(monitoredPlan.takeProfit),sign=monitoredPlan.direction==="BUY"?1:-1;
@@ -628,8 +631,15 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         result.status="CANCELLED";result.reason=invalidStage.detail;
       }else if(result.setup){
         const id=result.setup.id,old=setups[id]||{};
-        const incoming=result.setup.lockedStages||[],existing=old.lockedStages||[],lockedStages=Array.from({length:6},(_,i)=>incoming[i]?.confirmed?incoming[i]:(existing[i]?.confirmed?existing[i]:incoming[i]||existing[i])).filter(Boolean);setups[id]={...old,...result.setup,plan:result.plan||old.plan||null,history:old.history||[],lockedStages};
-        setups.__active=id;
+        const incoming=result.setup.lockedStages||[],existing=old.lockedStages||[],lockedStages=Array.from({length:6},(_,i)=>incoming[i]?.confirmed?incoming[i]:(existing[i]?.confirmed?existing[i]:incoming[i]||existing[i])).filter(Boolean);
+        const expiredOpen=journal.some(x=>x.setupId===id&&x.status==="OPEN");
+        setups[id]={...old,...result.setup,plan:result.entryWindowExpired?(expiredOpen?(old.plan||journal.find(x=>x.setupId===id&&x.status==="OPEN")?.plan||null):null):(result.plan||old.plan||null),planReady:result.entryWindowExpired?false:result.setup.planReady,status:result.entryWindowExpired?(expiredOpen?"TRADE MONITORING · ENTRY WINDOW PASSED":"EXPIRED"):(result.setup.status||old.status),history:old.history||[],lockedStages};
+        if(result.entryWindowExpired&&!expiredOpen){
+          const history=setups[id].history||[],last=history.at(-1);
+          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The M5 retracement zone was touched and price continued beyond it. No late entry.",at:now});
+          setups[id].history=history;delete setups.__active;
+          if(!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,status:"EXPIRED",createdAt:now,closedAt:now,expiredAt:now});
+        }else setups.__active=id;
         if(result.mode==="PAPER"&&!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,session:result.session,grade:result.grade,progress:result.progress,reason:"PAPER mode · journal only",at:now});
       }
       // Permanent journal: create one record when a plan is first validated,
