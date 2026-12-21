@@ -380,7 +380,15 @@ async function handleChat(request, env) {
       const previewStop=rawSweep&&Number.isFinite(Number(rawSweep.extreme))?(direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer):NaN;
       const previewRisk=Math.abs(previewEntry-previewStop);
       const targetCandidates=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>Math.max(current,previewEntry):Number(x.price)<Math.min(current,previewEntry))).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current)):[];
-      const qualifyingTargets=targetCandidates.filter(x=>previewRisk>0&&Math.abs(Number(x.price)-previewEntry)/previewRisk>=minRR).slice(0,3).map((x,i)=>({label:String(x.label||"Liquidity target "+(i+1)),price:Number(x.price),riskReward:Math.abs(Number(x.price)-previewEntry)/previewRisk}));
+      const targetBands=[{name:"TP1",min:1.5,max:2.0},{name:"TP2",min:2.0,max:2.5},{name:"TP3",min:2.5,max:3.0}];
+      const usedTargetPrices=new Set();
+      const qualifyingTargets=targetBands.map(band=>{
+        const options=targetCandidates.map(x=>({...x,rr:previewRisk>0?Math.abs(Number(x.price)-previewEntry)/previewRisk:0}))
+          .filter(x=>x.rr>=band.min&&(band.name==="TP1"?x.rr<2.0:band.name==="TP2"?x.rr<2.5:x.rr<=3.0)&&!usedTargetPrices.has(Number(x.price)))
+          .sort((a,b)=>a.rr-b.rr);
+        const picked=options[0];if(!picked)return null;usedTargetPrices.add(Number(picked.price));
+        return {label:String(picked.label||band.name+" · opposing liquidity"),price:Number(picked.price),riskReward:picked.rr};
+      }).filter(Boolean);
       const target=qualifyingTargets.at(-1)||null;
       const liquidityTarget=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>current:Number(x.price)<current)).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current))[0]||null:null;
       const previewStructureReady=!!structure&&(structure.confirmed||stageFiveReached);
@@ -759,10 +767,18 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       const journalPlan=openJournalTrade?.plan||result.plan||result.setup?.plan||previous?.plan||null;
       const makeTargets=(plan,levels=[])=>{
         const sign=String(plan?.direction||"").toUpperCase()==="BUY"?1:-1,entry=Number(plan?.entry),stop=Number(plan?.stopLoss),risk=Math.abs(entry-stop);
-        const supplied=[...(Array.isArray(plan?.targets)?plan.targets:[]),...["tp1","tp2","tp3"].map((k,i)=>plan?.[k]!=null?{label:"TP"+(i+1),price:plan[k]}:null).filter(Boolean)];
-        const candidates=supplied.length?supplied:levels.filter(x=>String(x.side||"").toUpperCase()===(sign>0?"HIGH":"LOW")).map(x=>({label:x.label,price:x.price}));
+        const supplied=[...(Array.isArray(plan?.targets)?plan.targets:[]),...["tp1","tp2","tp3"].map((k,i)=>plan?.[k]!=null?{label:"TP"+(i+1),price:plan[k]}:null).filter(Boolean),plan?.takeProfit!=null?{label:"Existing opposing-liquidity target",price:plan.takeProfit}:null];
+        const candidates=[...supplied,...levels.filter(x=>String(x.side||"").toUpperCase()===(sign>0?"HIGH":"LOW")).map(x=>({label:x.label,price:x.price}))];
         const seen=new Set();
-        return candidates.map(x=>({label:String(x.label||"Target"),price:Number(x.price)})).filter(x=>Number.isFinite(x.price)&&risk>0&&(sign>0?x.price>entry:x.price<entry)&&Math.abs(x.price-entry)/risk>=1.5&&!seen.has(x.price)&&seen.add(x.price)).sort((a,b)=>sign>0?a.price-b.price:b.price-a.price).slice(0,3);
+        const valid=candidates.map(x=>({label:String(x.label||"Opposing liquidity"),price:Number(x.price)}))
+          .filter(x=>Number.isFinite(x.price)&&risk>0&&(sign>0?x.price>entry:x.price<entry)&&Math.abs(x.price-entry)/risk>=1.5&&!seen.has(x.price)&&seen.add(x.price))
+          .map(x=>({...x,rr:Math.abs(x.price-entry)/risk})).sort((a,b)=>sign>0?a.price-b.price:b.price-a.price);
+        const bands=[{min:1.5,max:2.0},{min:2.0,max:2.5},{min:2.5,max:3.0}],used=new Set();
+        return bands.map((band,i)=>{
+          const picked=valid.find(x=>x.rr>=band.min&&(i===2?x.rr<=band.max:x.rr<band.max)&&!used.has(x.price));
+          if(!picked)return null;used.add(picked.price);
+          return {label:"TP"+(i+1)+" · "+picked.label,price:picked.price,riskReward:picked.rr};
+        }).filter(Boolean);
       };
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
         const targetLevels=makeTargets(journalPlan,result.liquidityLevels||[]);
