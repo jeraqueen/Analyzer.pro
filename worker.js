@@ -519,7 +519,7 @@ function preserveConfirmedStageHistory(result, previous) {
     const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
     if (!locked?.confirmed) continue;
     if (stages[i]?.status === "EXPIRED") {
-      stages[i] = { ...locked, status: "EXPIRED", detail: String(stages[i].detail || "ENTRY WINDOW PASSED · do not enter late.") };
+      stages[i] = { ...locked, progress: 0, confirmed: false, status: "EXPIRED", detail: String(stages[i].detail || "ENTRY WINDOW PASSED · do not enter late.") };
     } else if (invalidated && String(stages[i]?.detail || "").includes("INVALIDATED")) {
       stages[i] = { ...locked, progress: 100, confirmed: true, status: "CONFIRMED",
         detail: String(locked.detail || "Previously confirmed.") + " · Historical confirmation retained; later price action invalidated this setup." };
@@ -537,7 +537,8 @@ function preserveConfirmedStageHistory(result, previous) {
     const byIndex = new Map((result.setup.lockedStages || []).map(x => [Number(x.index), x]));
     for (let i = 0; i < 6; i++) {
       const locked = previous.lockedStages.find(x => Number(x?.index) === i) || previous.lockedStages[i];
-      if (locked?.confirmed) byIndex.set(i, { index: i, ...locked, ...(stages[i]?.status === "EXPIRED" ? { status: "EXPIRED", detail: stages[i].detail } : {}) });
+      if (locked?.confirmed && stages[i]?.status !== "EXPIRED") byIndex.set(i, { index: i, ...locked });
+      else if (locked?.confirmed && stages[i]?.status === "EXPIRED") byIndex.delete(i);
     }
     result.setup.lockedStages = [...byIndex.values()].sort((a,b) => a.index-b.index);
     result.setup.lastProgress = result.progress;
@@ -618,7 +619,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
-      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance},now);
+      const expiredSetups=Object.values(setups).filter(x=>x&&x.status==="EXPIRED"&&x.direction&&x.session).slice(-100);
+      const result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups},now);
       preserveConfirmedStageHistory(result, previous);
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
