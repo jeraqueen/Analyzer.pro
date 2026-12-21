@@ -340,7 +340,6 @@ async function handleChat(request, env) {
         const risk=Math.abs(entry-stopLoss),reward=Math.abs(takeProfit-entry),rr=risk>0?reward/risk:0;
         return rr>=minRR?{direction:d,entry,stopLoss,takeProfit,riskReward:rr}:null;
       })();
-      const cleanPlan=rawPlan&&["BUY","SELL"].includes(String(rawPlan.direction||"").toUpperCase())&&[rawPlan.entry,rawPlan.stopLoss,rawPlan.takeProfit].every(x=>Number.isFinite(Number(x)))?{direction:String(rawPlan.direction).toUpperCase(),entry:Number(rawPlan.entry),stopLoss:Number(rawPlan.stopLoss),takeProfit:Number(rawPlan.takeProfit),riskReward:Number(rawPlan.riskReward)||null}:null;
       const suppliedSweep=suppliedSnapshot?.sweep;
       const rawSweep=suppliedSweep&&Number.isFinite(Number(suppliedSweep.level))?{level:Number(suppliedSweep.level),extreme:Number(suppliedSweep.extreme),time:suppliedSweep.time||null,direction:suppliedSweep.direction||setup.direction||null}:suppliedSnapshot?.stages?.[2]?.confirmed&&Number.isFinite(Number(setup.sweepExtreme))&&Number.isFinite(Number(setup.poolPrice))?{level:Number(setup.poolPrice),extreme:Number(setup.sweepExtreme),time:setup.sweepTime||null,direction:setup.direction||null}:null;
       const rawShift=setup.shift;
@@ -353,7 +352,6 @@ async function handleChat(request, env) {
       const targetCandidates=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>Math.max(current,previewEntry):Number(x.price)<Math.min(current,previewEntry))).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current)):[];
       const target=targetCandidates.find(x=>previewRisk>0&&Math.abs(Number(x.price)-previewEntry)/previewRisk>=minRR)||null;
       const stageFourPreview=structure&&rawSweep&&target&&previewRisk>0&&(direction==="BUY"?previewStop<previewEntry&&Number(target.price)>previewEntry:Number(target.price)<previewEntry&&previewStop>previewEntry)?{direction,entry:previewEntry,stopLoss:previewStop,takeProfit:Number(target.price),riskReward:Math.abs(Number(target.price)-previewEntry)/previewRisk,label:"STRUCTURE PREVIEW · MINIMUM RR MET · NOT ENTRY CONFIRMED"}:null;
-      const stageFourPreview=structure&&rawSweep&&target?{direction,entry:Number(structure.breakLevel),stopLoss:direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer,takeProfit:Number(target.price),label:"STRUCTURE PREVIEW · NOT ENTRY CONFIRMED"}:null;
       chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,candleSource:oneMinute?.source||"Unknown",latestCandleTime:oneMinute?.latestCandleTime||null,bars,activeLiquidity,referenceLevels,liquidityLevels:referenceLevels,sweep:rawSweep,structure,stages:Array.isArray(suppliedSnapshot?.stages)?suppliedSnapshot.stages.map(s=>({confirmed:!!s?.confirmed})):[],stageFourPreview,targetLiquidity:target?{label:String(target.label||"Next opposing liquidity"),side:String(target.side||"").toUpperCase(),price:Number(target.price)}:null,plan:cleanPlan}:null;
     }
     return json({text:answer,model,provider:"Google Gemini",chart},200);
