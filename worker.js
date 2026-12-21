@@ -97,6 +97,13 @@ function updateJournalLiveTick(tick){
   if(!(entry>0&&risk>0&&reward>0))return;
   const pct=Math.max(-100,Math.min(100,move/reward*100)),r=move/risk,riskUsed=Math.max(0,Math.min(100,(risk-(direction==="BUY"?price-stop:stop-price))/risk*100));
   const hitStop=move<=-risk,hitTarget=move>=reward,structurallyInvalid=String(card.dataset.validity||"").startsWith("INVALIDATED");
+  if((hitStop||hitTarget)&&card.dataset.terminalSent!=="1"){
+   card.dataset.terminalSent="1";
+   if(adviceNode)adviceNode.textContent="SAVING "+(hitTarget?"WIN":"LOSS")+" RESULT…";
+   fetch("/api/journal/tick",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol,price})})
+    .then(async response=>{const result=await response.json().catch(()=>({}));if(response.ok&&result.closed){if(label)label.textContent=result.status+" · SAVED";if(adviceNode)adviceNode.textContent="RESULT RECORDED · SCANNING AGAIN";refreshSignals(true,true)}else{card.dataset.terminalSent="";if(adviceNode)adviceNode.textContent="RESULT NOT SAVED · "+(result.error||result.status||"waiting for next live tick")}})
+    .catch(()=>{card.dataset.terminalSent="";if(adviceNode)adviceNode.textContent="RESULT SAVE DELAYED · waiting for next live tick"});
+  }
   const advice=hitStop||structurallyInvalid?"EXIT MANUALLY":hitTarget?"TARGET REACHED":riskUsed>=70?"CAUTION · near stop-loss":"HOLD · setup intact";
   const now=card.querySelector("[data-journal-now]"),rNode=card.querySelector("[data-journal-r]"),bar=card.querySelector("[data-journal-progressbar]"),label=card.querySelector("[data-journal-progresslabel]"),adviceNode=card.querySelector("[data-journal-advice]"),riskNode=card.querySelector("[data-journal-riskused]");
   if(now)now.textContent=price.toLocaleString("en-US",{maximumFractionDigits:5});
@@ -539,6 +546,33 @@ function recalculateWorkerProgress(result) {
     result.setup.lastProgress=result.progress;
   }
 }
+async function handleJournalTick(request,env){
+  let body;try{body=await request.json()}catch{return Response.json({error:"Invalid tick payload"},{status:400})}
+  const symbol=String(body.symbol||"").toUpperCase(),price=Number(body.price);
+  if(!SCAN_SYMBOLS.has(symbol)||!Number.isFinite(price)||price<=0)return Response.json({error:"Invalid symbol or price"},{status:400});
+  let stub;try{stub=await scannerObjectState(env,symbol)}catch{}
+  if(!stub)return Response.json({error:"Journal storage unavailable; result not changed"},{status:503});
+  let state;try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{return Response.json({error:"Journal state unavailable; retry next tick"},{status:503})}
+  const journal=Array.isArray(state.journal)?state.journal:[],trade=journal.filter(x=>x.status==="OPEN"&&x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt)[0];
+  if(!trade?.plan)return Response.json({ok:true,closed:false,status:"NO_OPEN_TRADE"});
+  const p=trade.plan,entry=Number(p.entry),sl=Number(p.stopLoss),tp=Number(p.takeProfit),sign=trade.direction==="BUY"?1:-1,risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),move=(price-entry)*sign;
+  if(!(entry>0&&risk>0&&reward>0))return Response.json({error:"Saved trade plan is invalid"},{status:409});
+  const status=move<=-risk?"LOSS":move>=reward?"WIN":null;
+  if(!status)return Response.json({ok:true,closed:false,status:"OPEN",price});
+  const now=Math.floor(Date.now()/1000);
+  trade.status=status;trade.closedAt=now;trade.exitPrice=price;trade.finalR=status==="WIN"?reward/risk:-1;
+  trade.currentPrice=undefined;trade.liveStatus=undefined;trade.liveR=undefined;trade.targetProgressPercent=undefined;
+  trade.validity=status==="WIN"?"COMPLETED · take-profit reached":"INVALID · planned stop-loss reached";
+  trade.advice=status==="WIN"?"TARGET REACHED":"EXIT MANUALLY";
+  trade.reason=status==="WIN"?"Live tick reached planned take-profit. Result saved.":"Live tick reached planned stop-loss. Loss saved.";
+  const setups=state.setups&&typeof state.setups==="object"?state.setups:{},setup=setups[trade.setupId]||{};
+  setup.status=status;setup.closedAt=now;setup.exitPrice=price;
+  setup.history=[...(setup.history||[]),{type:status,reason:status==="WIN"?"Take-profit reached on live tick.":"Stop-loss reached on live tick.",at:now,price}];
+  setups[trade.setupId]=setup;if(setups.__active===trade.setupId)delete setups.__active;
+  try{const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});if(!saved.ok)throw Error("State save failed");}
+  catch(e){return Response.json({error:"Could not persist terminal result: "+String(e.message||e)},{status:503})}
+  return Response.json({ok:true,closed:true,symbol,status,price,finalR:trade.finalR,closedAt:now});
+}
 async function handleSixStageSignals(env, requestedSymbol=null) {
   if(requestedSymbol&&!SCAN_SYMBOLS.has(requestedSymbol))return Response.json({error:"Unsupported scanner symbol."},{status:400});
   const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","4h","1d"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
@@ -844,6 +878,7 @@ export default {
     if (url.pathname === "/api/market-candles" && request.method === "GET") return handleMarketCandles(request);
     if (url.pathname === "/api/mt5/signals" && request.method === "GET") return handleSixStageSignals(env,url.searchParams.get("symbol")||null);
     if (url.pathname === "/api/candles" && request.method === "GET") return handleCandles(request);
+    if (url.pathname === "/api/journal/tick" && request.method === "POST") return handleJournalTick(request,env);
     if (url.pathname === "/api/signals" && request.method === "GET") return handleSixStageSignals(env,url.searchParams.get("symbol")||null);
     if (url.pathname === "/api/scanner/mode" && (request.method === "GET" || request.method === "POST")) return handleScannerMode(request,env);
     if (url.pathname === "/api/analyze") return handleAnalyze(request, env);
