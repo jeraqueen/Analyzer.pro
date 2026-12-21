@@ -275,18 +275,32 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
   let retracement = 0, entryZone = prior.entryZone || null;
-  if (confirmedShift?.fvg) {
-    const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
-    const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
-    retracement = clamp(retrace / 0.62);
-    entryZone = confirmedShift.fvg;
-    const inside = price >= entryZone.low && price <= entryZone.high;
-    stages[4] = prior.lockedStages?.[4]?.confirmed
-      ? { ...prior.lockedStages[4] }
-      : stage(STAGE_NAMES[4], inside && retrace >= 0.62 && retrace <= 0.79 ? 1 : Math.max(0.01,Math.min(0.9999, retracement)), inside && retrace >= 0.62 && retrace <= 0.79, inside ? "Price is inside the FVG/OB retracement zone." : "Retracement depth " + (retrace * 100).toFixed(2) + "% · target 62–79%.", "M5");
-    const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
-    if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
-  } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · M5 structure shift and FVG required.", "M5");
+  if (confirmedShift) {
+    const shiftIndex = m5.findIndex(c => c.time === confirmedShift.candle?.time);
+    const priorBars = shiftIndex > 0 ? m5.slice(Math.max(0, shiftIndex - 8), shiftIndex) : [];
+    const obCandle = [...priorBars].reverse().find(c => direction === "BUY" ? c.close < c.open : c.close > c.open);
+    const obZone = obCandle ? { low: Math.min(obCandle.open, obCandle.close, obCandle.low), high: Math.max(obCandle.open, obCandle.close, obCandle.high), source: "M5 order block" } : null;
+    const fvgZone = confirmedShift.fvg ? { ...confirmedShift.fvg, source: "M5 fair value gap" } : null;
+    const candidates = [fvgZone, obZone].filter(z => z && Number.isFinite(z.low) && Number.isFinite(z.high) && z.high > z.low);
+    const distanceToZone = z => price < z.low ? z.low - price : price > z.high ? price - z.high : 0;
+    const selectedZone = candidates.sort((a,b) => distanceToZone(a)-distanceToZone(b))[0] || null;
+    if (selectedZone) {
+      const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
+      const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
+      const inside = price >= selectedZone.low && price <= selectedZone.high;
+      const depthValid = retrace >= 0.05 && retrace <= 0.85;
+      retracement = clamp(retrace / 0.85);
+      entryZone = { low: selectedZone.low, high: selectedZone.high, source: selectedZone.source };
+      const reached = inside && depthValid;
+      stages[4] = prior.lockedStages?.[4]?.confirmed
+        ? { ...prior.lockedStages[4] }
+        : stage(STAGE_NAMES[4], reached ? 1 : Math.max(0.01, Math.min(0.9999, inside ? 0.95 : 1 - distanceToZone(selectedZone) / Math.max(atr5 * 2, 1e-9))), reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : "Tracking " + selectedZone.source + " · retracement depth " + (retrace * 100).toFixed(2) + "% · waiting for price to enter the zone (5–85% impulse retracement).", "M5");
+      const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
+      if (invalid) stages[4] = stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5");
+    } else {
+      stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · no usable M5 FVG or opposing order block found after the confirmed shift.", "M5");
+    }
+  } else stages[4] = stage(STAGE_NAMES[4], 0, false, "WAITING · confirmed M5 structure shift required.", "M5");
   let plan = prior.planReady && prior.plan ? prior.plan : null;
   if (stages[4].confirmed && !monitorOnly) {
     const m1Last = m1.at(-1), sign = direction === "BUY" ? 1 : -1;
