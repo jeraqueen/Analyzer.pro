@@ -380,15 +380,14 @@ async function handleChat(request, env) {
       const previewStop=rawSweep&&Number.isFinite(Number(rawSweep.extreme))?(direction==="BUY"?Number(rawSweep.extreme)-buffer:Number(rawSweep.extreme)+buffer):NaN;
       const previewRisk=Math.abs(previewEntry-previewStop);
       const targetCandidates=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>Math.max(current,previewEntry):Number(x.price)<Math.min(current,previewEntry))).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current)):[];
-      const targetBands=[{name:"TP1",min:1.5,max:2.0},{name:"TP2",min:2.0,max:2.5},{name:"TP3",min:2.5,max:3.0}];
-      const usedTargetPrices=new Set();
-      const qualifyingTargets=targetBands.map(band=>{
-        const options=targetCandidates.map(x=>({...x,rr:previewRisk>0?Math.abs(Number(x.price)-previewEntry)/previewRisk:0}))
-          .filter(x=>x.rr>=band.min&&(band.name==="TP1"?x.rr<2.0:band.name==="TP2"?x.rr<2.5:x.rr<=3.0)&&!usedTargetPrices.has(Number(x.price)))
-          .sort((a,b)=>a.rr-b.rr);
-        const picked=options[0];if(!picked)return null;usedTargetPrices.add(Number(picked.price));
-        return {label:String(picked.label||band.name+" · opposing liquidity"),price:Number(picked.price),riskReward:picked.rr};
-      }).filter(Boolean);
+      // TP1-TP3 are the next three genuine opposing points of interest.
+      // RR is only a minimum safety filter (>= 1.5), never a target-selection band.
+      const qualifyingTargets=targetCandidates
+        .map(x=>({...x,riskReward:previewRisk>0?Math.abs(Number(x.price)-previewEntry)/previewRisk:0}))
+        .filter(x=>x.riskReward>=minRR)
+        .sort((a,b)=>Math.abs(Number(a.price)-previewEntry)-Math.abs(Number(b.price)-previewEntry))
+        .slice(0,3)
+        .map((x,i)=>({label:"TP"+(i+1)+" · "+String(x.label||"Next opposing point of interest"),price:Number(x.price),riskReward:x.riskReward}));
       const target=qualifyingTargets.at(-1)||null;
       const liquidityTarget=direction?rawLevels.filter(x=>String(x.side||"").toUpperCase()===(direction==="BUY"?"HIGH":"LOW")&&Number.isFinite(Number(x.price))&&(direction==="BUY"?Number(x.price)>current:Number(x.price)<current)).sort((a,b)=>Math.abs(Number(a.price)-current)-Math.abs(Number(b.price)-current))[0]||null:null;
       const previewStructureReady=!!structure&&(structure.confirmed||stageFiveReached);
@@ -773,12 +772,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         const valid=candidates.map(x=>({label:String(x.label||"Opposing liquidity"),price:Number(x.price)}))
           .filter(x=>Number.isFinite(x.price)&&risk>0&&(sign>0?x.price>entry:x.price<entry)&&Math.abs(x.price-entry)/risk>=1.5&&!seen.has(x.price)&&seen.add(x.price))
           .map(x=>({...x,rr:Math.abs(x.price-entry)/risk})).sort((a,b)=>sign>0?a.price-b.price:b.price-a.price);
-        const bands=[{min:1.5,max:2.0},{min:2.0,max:2.5},{min:2.5,max:3.0}],used=new Set();
-        return bands.map((band,i)=>{
-          const picked=valid.find(x=>x.rr>=band.min&&(i===2?x.rr<=band.max:x.rr<band.max)&&!used.has(x.price));
-          if(!picked)return null;used.add(picked.price);
-          return {label:"TP"+(i+1)+" · "+picked.label,price:picked.price,riskReward:picked.rr};
-        }).filter(Boolean);
+        // Keep the nearest real liquidity points in price order; RR is only a >=1.5 filter.
+        return valid.slice(0,3).map((x,i)=>({label:"TP"+(i+1)+" · "+x.label,price:x.price,riskReward:x.rr}));
       };
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
         const targetLevels=makeTargets(journalPlan,result.liquidityLevels||[]);
