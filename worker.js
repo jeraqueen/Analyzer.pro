@@ -106,8 +106,12 @@ function updateJournalLiveTick(tick){
   }
   let targetHits=[];try{targetHits=JSON.parse(card.dataset.targetHits||"[]")}catch{}
   let targets=[];try{targets=JSON.parse(card.dataset.targets||"[]")}catch{}
-  targets.forEach((t,i)=>{if(sign>0?price>=Number(t.price):price<=Number(t.price)){if(!targetHits.includes(i+1))targetHits.push(i+1)}});
+  let newTargetHit=false;
+  targets.forEach((t,i)=>{if((sign>0?price>=Number(t.price):price<=Number(t.price))&&!targetHits.includes(i+1)){targetHits.push(i+1);newTargetHit=true}});
   card.dataset.targetHits=JSON.stringify(targetHits);
+  if(newTargetHit&&!hitStop&&!hitTarget){
+   fetch("/api/journal/tick",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol,price})}).then(r=>r.json()).then(result=>{if(!result.ok)console.warn("Target milestone save delayed",result.error||result.status)}).catch(()=>{});
+  }
   targets.forEach((t,i)=>{const node=card.querySelector('[data-journal-tp="'+(i+1)+'"]');if(node){const hit=targetHits.includes(i+1);node.textContent="TP"+(i+1)+" "+t.price+" · "+(hit?"HIT":"WAITING");node.classList.toggle("positive",hit)}});
   const advice=hitStop||structurallyInvalid?"EXIT MANUALLY":hitTarget?"FINAL TARGET REACHED":targetHits.length?"TP"+Math.max(...targetHits)+" HIT · CONTINUE":"HOLD · setup intact";
   const now=card.querySelector("[data-journal-now]"),rNode=card.querySelector("[data-journal-r]"),bar=card.querySelector("[data-journal-progressbar]"),label=card.querySelector("[data-journal-progresslabel]"),adviceNode=card.querySelector("[data-journal-advice]"),riskNode=card.querySelector("[data-journal-riskused]");
