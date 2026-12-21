@@ -87,7 +87,7 @@ function refreshSignals(showLoading=true,force=false){
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&!["BTCUSD","ETHUSD","XRPUSD"].includes(x.symbol)&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
   const rows=valid.map((x,i)=>{const p=Number(x.progress||0).toFixed(2)+"%",d=x.planReady?x.direction:"WAIT";if(i<3)return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol)+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+p+'</span></div>'+renderSignalCard(x,true)+'</div>';return '<details class="market-rank-expand"><summary><span class="market-rank-number">'+(i+1)+'</span><span class="market-rank-summary-name">'+escHtml(x.symbol)+'<small>'+escHtml(d)+' · '+escHtml(x.status||"MONITORING")+'</small></span><span class="market-rank-value">'+p+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+renderSignalCard(x)+'</div></details>'}).join("");
-  const allJournal=valid.flatMap(x=>Array.isArray(x.journalEntries)?x.journalEntries:[]);
+  const allJournal=valid.flatMap(x=>Array.isArray(x.journalEntries)?x.journalEntries:[]).filter(x=>x&&x.plan&&["OPEN","WIN","LOSS"].includes(x.status));
   const wins=allJournal.filter(x=>x.status==="WIN").length,losses=allJournal.filter(x=>x.status==="LOSS").length,openTrades=allJournal.filter(x=>x.status==="OPEN").length,closed=wins+losses,winRate=closed?wins/closed*100:0;
   const eatDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const todayClosed=allJournal.filter(x=>x.closedAt&&new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(x.closedAt*1000))===eatDay);
@@ -504,7 +504,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       // Continue monitoring validated plans against each fresh market scan.
       // Percentages are price movement metrics, not account/broker P&L.
       const monitoredPlan=result.plan||result.setup?.plan||previous?.plan||null;
-      const monitorPrice=Number(result.lastPrice);
+      const monitorPrice=Number(result.lastPrice||candles.livePrice);
       if(monitoredPlan&&Number.isFinite(monitorPrice)&&monitorPrice>0){
         const entry=Number(monitoredPlan.entry),sl=Number(monitoredPlan.stopLoss),tp=Number(monitoredPlan.takeProfit),sign=monitoredPlan.direction==="BUY"?1:-1;
         const risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),signedMove=(monitorPrice-entry)*sign;
