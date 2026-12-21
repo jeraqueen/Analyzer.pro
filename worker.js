@@ -99,10 +99,10 @@ function updateJournalLiveTick(tick){
   const hitStop=move<=-risk,hitTarget=move>=reward,structurallyInvalid=String(card.dataset.validity||"").startsWith("INVALIDATED");
   if((hitStop||hitTarget)&&card.dataset.terminalSent!=="1"){
    card.dataset.terminalSent="1";
-   if(adviceNode)adviceNode.textContent="SAVING "+(hitTarget?"WIN":"LOSS")+" RESULT…";
+   const adviceNow=card.querySelector("[data-journal-advice]");if(adviceNow)adviceNow.textContent="SAVING "+(hitTarget?"WIN":"LOSS")+" RESULT…";
    fetch("/api/journal/tick",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol,price})})
-    .then(async response=>{const result=await response.json().catch(()=>({}));if(response.ok&&result.closed){if(label)label.textContent=result.status+" · SAVED";if(adviceNode)adviceNode.textContent="RESULT RECORDED · SCANNING AGAIN";refreshSignals(true,true)}else{card.dataset.terminalSent="";if(adviceNode)adviceNode.textContent="RESULT NOT SAVED · "+(result.error||result.status||"waiting for next live tick")}})
-    .catch(()=>{card.dataset.terminalSent="";if(adviceNode)adviceNode.textContent="RESULT SAVE DELAYED · waiting for next live tick"});
+    .then(async response=>{const result=await response.json().catch(()=>({}));if(response.ok&&result.closed){const progressLabel=card.querySelector("[data-journal-progresslabel]"),adviceSaved=card.querySelector("[data-journal-advice]");if(progressLabel)progressLabel.textContent=result.status+" · SAVED";if(adviceSaved)adviceSaved.textContent="RESULT RECORDED · SCANNING AGAIN";refreshSignals(true,true)}else{card.dataset.terminalSent="";const adviceRetry=card.querySelector("[data-journal-advice]");if(adviceRetry)adviceRetry.textContent="RESULT NOT SAVED · "+(result.error||result.status||"waiting for next live tick")}})
+    .catch(()=>{card.dataset.terminalSent="";const adviceDelayed=card.querySelector("[data-journal-advice]");if(adviceDelayed)adviceDelayed.textContent="RESULT SAVE DELAYED · waiting for next live tick"});
   }
   const advice=hitStop||structurallyInvalid?"EXIT MANUALLY":hitTarget?"TARGET REACHED":riskUsed>=70?"CAUTION · near stop-loss":"HOLD · setup intact";
   const now=card.querySelector("[data-journal-now]"),rNode=card.querySelector("[data-journal-r]"),bar=card.querySelector("[data-journal-progressbar]"),label=card.querySelector("[data-journal-progresslabel]"),adviceNode=card.querySelector("[data-journal-advice]"),riskNode=card.querySelector("[data-journal-riskused]");
