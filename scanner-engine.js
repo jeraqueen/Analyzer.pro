@@ -111,29 +111,37 @@ function makePools(d, price, now) {
       add("Developing New York low", "LOW", Math.min(...developingNY.map(x=>x.low)), developingNY, 0.85, developingNY.at(-1).time+300);
     }
   }
-  const recent = m15.slice(-100), atr = atrOf(recent), tolerance = Math.max(atr * 0.12, Math.abs(price || 1) * 0.00002);
-  for (const side of ["HIGH", "LOW"]) {
-    const pivots = [];
-    for (let i = 2; i < recent.length - 2; i++) {
-      const c = recent[i], extreme = side === "HIGH" ? c.high : c.low;
-      const isPivot = side === "HIGH"
-        ? extreme > recent[i - 1].high && extreme > recent[i - 2].high && extreme >= recent[i + 1].high && extreme >= recent[i + 2].high
-        : extreme < recent[i - 1].low && extreme < recent[i - 2].low && extreme <= recent[i + 1].low && extreme <= recent[i + 2].low;
-      if (isPivot) pivots.push({ price: extreme, time: c.time });
+  // Build structural swing and equal-high/low pools independently on M1, M5 and M15.
+  // M15 remains context; M1/M5 provide the nearer liquidity used by the scalp scanner.
+  for (const tf of ["1m","5m","15m"]) {
+    const source = d[tf] || [], recent = source.slice(tf==="1m"?-180:-120);
+    if (recent.length < 5) continue;
+    const atr = atrOf(recent);
+    const tolerance = Math.max(atr * (tf==="1m"?0.10:0.12), Math.abs(price || 1) * 0.00002);
+    for (const side of ["HIGH","LOW"]) {
+      const pivots = [];
+      for (let i = 2; i < recent.length - 2; i++) {
+        const c = recent[i], extreme = side === "HIGH" ? c.high : c.low;
+        const isPivot = side === "HIGH"
+          ? extreme > recent[i - 1].high && extreme > recent[i - 2].high && extreme >= recent[i + 1].high && extreme >= recent[i + 2].high
+          : extreme < recent[i - 1].low && extreme < recent[i - 2].low && extreme <= recent[i + 1].low && extreme <= recent[i + 2].low;
+        if (isPivot) pivots.push({ price: extreme, time: c.time });
+      }
+      const groups = [];
+      for (const p of pivots) {
+        let g = groups.find(x => Math.abs(x.price - p.price) <= tolerance);
+        if (!g) groups.push(g = { price: p.price, times: [] });
+        g.times.push(p.time);
+      }
+      const tfLabel = tf.toUpperCase();
+      for (const g of groups.filter(x => x.times.length >= 2)) {
+        pools.push({ label: side === "HIGH" ? "Equal highs · " + tfLabel + " EQH" : "Equal lows · " + tfLabel + " EQL", side, price: avg(g.times, () => g.price), quality: 0.9, touches: g.times.length, formedAt: Math.max(...g.times) + (tf==="1m"?60:tf==="5m"?300:900) });
+      }
+      // Keep only the latest meaningful confirmed pivots per side/timeframe.
+      for (const p of pivots.slice(-8)) {
+        add(tfLabel + " swing " + side.toLowerCase(), side, p.price, [p], tf==="1m"?0.62:tf==="5m"?0.68:0.72, p.time + (tf==="1m"?120:tf==="5m"?600:1800));
+      }
     }
-    const groups = [];
-    for (const p of pivots) {
-      let g = groups.find(x => Math.abs(x.price - p.price) <= tolerance);
-      if (!g) groups.push(g = { price: p.price, times: [] });
-      g.times.push(p.time);
-    }
-    for (const g of groups.filter(x => x.times.length >= 2)) {
-      pools.push({ label: side === "HIGH" ? "Equal highs · EQH" : "Equal lows · EQL", side, price: avg(g.times, () => g.price), quality: 1, touches: g.times.length, formedAt: Math.max(...g.times) + 30*60 });
-    }
-  }
-  for (const c of recent.slice(-12)) {
-    add("M15 swing high", "HIGH", c.high, [c], 0.55, c.time+3*900);
-    add("M15 swing low", "LOW", c.low, [c], 0.55, c.time+3*900);
   }
   return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
     .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
@@ -207,7 +215,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     "completed London range":/Completed London/,
     "PWH/PWL":/Previous week/,
     "EQH/EQL":/Equal highs|Equal lows/,
-    "swing points":/M15 swing/,
+    "swing points":/(?:M1|M5|M15) swing/,
     "developing London range":/Developing London/,
     "developing New York range":/Developing New York/
   };
