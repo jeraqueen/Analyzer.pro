@@ -760,7 +760,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
     }
   }
-  results.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0));
+  results.sort((a,b)=>{const ae=!!a.entryWindowExpired||a.status==="ENTRY WINDOW PASSED"||a.status==="EXPIRED",be=!!b.entryWindowExpired||b.status==="ENTRY WINDOW PASSED"||b.status==="EXPIRED";return Number(ae)-Number(be)||(Number(b.progress)||0)-(Number(a.progress)||0)});
   for(const result of results){result.feedAvailable=result.status!=="FEED DELAYED";result.generatedAt=now;}
   return Response.json({ok:true,provider:"Free multi-provider candle scanner · fresh six-stage Worker scan",symbols:results.length,generatedAt:now,timestamp:new Date(now*1000).toISOString(),timeframes:["1m","5m","15m"],contextTimeframes:["4h","1d"],total:results.length,available:results.filter(x=>x.feedAvailable).length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
 }
