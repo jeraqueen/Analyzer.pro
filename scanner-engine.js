@@ -332,9 +332,29 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const obCandle = [...priorBars].reverse().find(c => direction === "BUY" ? c.close < c.open : c.close > c.open);
     const obZone = obCandle ? { low: Math.min(obCandle.open, obCandle.close, obCandle.low), high: Math.max(obCandle.open, obCandle.close, obCandle.high), source: "M5 order block" } : null;
     const fvgZone = confirmedShift.fvg ? { ...confirmedShift.fvg, source: "M5 fair value gap" } : null;
-    const candidates = [fvgZone, obZone].filter(z => z && Number.isFinite(z.low) && Number.isFinite(z.high) && z.high > z.low);
+    // Add a lower-timeframe entry route. A strong M5 displacement often does
+    // not revisit its original M5 OB/FVG; a fresh M1 imbalance or last opposing
+    // candle can provide a tighter, still evidence-based pullback zone.
+    const shiftTime = Number(confirmedShift.candle?.time || 0);
+    const postShiftM1 = m1.filter(c => c.time > shiftTime).slice(-36);
+    const m1Opposing = [...postShiftM1].reverse().find(c => direction === "BUY" ? c.close < c.open : c.close > c.open);
+    const m1ObZone = m1Opposing ? {
+      low: Math.min(m1Opposing.open,m1Opposing.close,m1Opposing.low),
+      high: Math.max(m1Opposing.open,m1Opposing.close,m1Opposing.high),
+      source: "M1 order block"
+    } : null;
+    let m1FvgZone = null;
+    for(let i=2;i<postShiftM1.length;i++){
+      const a=postShiftM1[i-2],b=postShiftM1[i];
+      if(direction==="BUY" && b.low>a.high) m1FvgZone={low:a.high,high:b.low,source:"M1 fair value gap"};
+      if(direction==="SELL" && b.high<a.low) m1FvgZone={low:b.high,high:a.low,source:"M1 fair value gap"};
+    }
+    const candidates = [fvgZone, obZone, m1FvgZone, m1ObZone].filter(z => z && Number.isFinite(z.low) && Number.isFinite(z.high) && z.high > z.low);
     const distanceToZone = z => price < z.low ? z.low - price : price > z.high ? price - z.high : 0;
-    const selectedZone = candidates.sort((a,b) => distanceToZone(a)-distanceToZone(b))[0] || null;
+    // Prefer the nearest valid zone, but do not let a micro-zone formed before
+    // the M5 shift or a malformed/out-of-market zone become an entry trigger.
+    const selectedZone = candidates.filter(z => z.high > 0 && z.low > 0 && Math.abs(((z.low+z.high)/2)-price) <= Math.max(atr5*8,Math.abs(price)*0.01))
+      .sort((a,b) => distanceToZone(a)-distanceToZone(b))[0] || null;
     if (selectedZone) {
       const leg = Math.max(Math.abs(confirmedShift.candle.close - confirmedSweep.extreme), 1e-9);
       const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
@@ -343,7 +363,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       // Track actual impulse retracement, not distance-to-zone alone. Negative depth means the pullback has not started yet; zero is honest and can rise/fall with price.
       retracement = clamp(retrace / 0.85);
       entryZone = { low: selectedZone.low, high: selectedZone.high, source: selectedZone.source };
-      const reached = inside && depthValid;
+      const lastM1 = m1.at(-1);
+      const m1Rejection = !!lastM1 && (direction === "BUY"
+        ? lastM1.close > lastM1.open && lastM1.close >= selectedZone.low
+        : lastM1.close < lastM1.open && lastM1.close <= selectedZone.high);
+      const reached = inside && depthValid && m1Rejection;
       // A retracement is an expiring opportunity, not a permanent signal.
       // Once M5 price has touched the zone and subsequently continued away
       // beyond its far edge, the original entry window has passed.
@@ -355,11 +379,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       entryWindowExpired = !!lastTouch && !inside && !!continuation && (direction === "BUY"
         ? continuation.close > selectedZone.high + expiryBuffer
         : continuation.close < selectedZone.low - expiryBuffer);
+      const zoneTf = selectedZone.source.startsWith("M1") ? "M1" : "M5";
       stages[4] = entryWindowExpired
-        ? { ...stage(STAGE_NAMES[4], 0, false, "ENTRY WINDOW PASSED · this setup is closed. Do not enter late; the scanner is excluding this swept pool and selecting fresh liquidity.", "M5"), status: "EXPIRED" }
+        ? { ...stage(STAGE_NAMES[4], 0, false, "ENTRY WINDOW PASSED · this setup is closed. Do not enter late; the scanner is excluding this swept pool and selecting fresh liquidity.", zoneTf), status: "EXPIRED" }
         : prior.lockedStages?.[4]?.confirmed
           ? { ...prior.lockedStages[4] }
-          : stage(STAGE_NAMES[4], reached ? 1 : retracement, reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : retrace <= 0 ? "Retracement not started · price is still extending in the displacement direction. Progress will rise on a pullback toward the zone and fall if price moves away." : "Tracking " + selectedZone.source + " · impulse retracement " + (retrace * 100).toFixed(2) + "% · live depth progress " + (retracement * 100).toFixed(2) + "% · valid touch range 5–85%.", "M5");
+          : stage(STAGE_NAMES[4], reached ? 1 : retracement, reached, reached
+            ? "CONFIRMED · price retraced into " + selectedZone.source + " · impulse depth " + (retrace * 100).toFixed(2) + "% · M1 rejection confirmed."
+            : !inside && retrace <= 0
+              ? "WAITING · no pullback yet. Monitoring M5 and M1 order blocks/FVGs; Stage 5 will rise only as price actually retraces toward a valid zone."
+              : inside && !m1Rejection
+                ? "ZONE TOUCHED · waiting for a directional M1 rejection/close before confirming the entry opportunity."
+                : "Tracking " + selectedZone.source + " · impulse retracement " + (retrace * 100).toFixed(2) + "% · live depth progress " + (retracement * 100).toFixed(2) + "% · valid pullback range 5–85%.", zoneTf);
       const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
       if (invalid) stages[4] = { ...stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5"), status: "INVALIDATED" };
     } else {
