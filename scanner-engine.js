@@ -16,13 +16,31 @@ const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
 const avg = (a, fn) => a.length ? a.reduce((s, x) => s + fn(x), 0) / a.length : 0;
 const utcDay = t => new Date(t * 1000).toISOString().slice(0, 10);
+// Reuse Intl formatters and cache exchange-local candle timestamps. The scanner
+// evaluates hundreds of candles per market; rebuilding Intl.DateTimeFormat for
+// every candle can exceed the Workers Free 10 ms CPU budget and produce HTTP 503.
+const ZONED_FORMATTERS = new Map();
+const ZONED_PARTS_CACHE = new Map();
 const zonedParts = (t, zone) => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", hourCycle: "h23"
-  }).formatToParts(new Date(t * 1000));
-  const value = key => parts.find(x => x.type === key)?.value || "00";
-  return { day: value("year")+"-"+value("month")+"-"+value("day"), hour: Number(value("hour")) };
+  const timestamp = Number(t);
+  const key = zone + "|" + timestamp;
+  const cached = ZONED_PARTS_CACHE.get(key);
+  if (cached) return cached;
+  let formatter = ZONED_FORMATTERS.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", hourCycle: "h23"
+    });
+    ZONED_FORMATTERS.set(zone, formatter);
+  }
+  const parts = formatter.formatToParts(new Date(timestamp * 1000));
+  const values = Object.create(null);
+  for (const part of parts) if (part.type !== "literal") values[part.type] = part.value;
+  const result = { day: (values.year || "0000")+"-"+(values.month || "00")+"-"+(values.day || "00"), hour: Number(values.hour || "00") };
+  if (ZONED_PARTS_CACHE.size >= 12000) ZONED_PARTS_CACHE.clear();
+  ZONED_PARTS_CACHE.set(key, result);
+  return result;
 };
 const zonedSessionBars = (bars, zone, day, start, end) => (bars || []).filter(x => {
   const p = zonedParts(x.time, zone);
