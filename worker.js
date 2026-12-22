@@ -201,23 +201,30 @@ window.addEventListener("focus",()=>{if($("marketView")?.classList.contains("act
 \nlet activeGeminiSymbol=null;const chatHistory=[];\nfunction addChatBubble(role,text){const wrap=$('chatMessages'),welcome=wrap.querySelector('.chat-welcome');if(welcome)welcome.remove();const b=document.createElement('div');b.className='chat-bubble '+role;const label=document.createElement('div');label.className='bubble-label';label.textContent=role==='user'?'YOU':'GEMINI';const content=document.createElement('div');content.textContent=text;b.append(label,content);wrap.appendChild(b);wrap.scrollTop=wrap.scrollHeight;return b}
 function renderGeminiChart(target,chartData){
  if(!target||!chartData||!Array.isArray(chartData.bars)||!chartData.bars.length){return}
- const bars=chartData.bars.slice(-55).filter(b=>[b.open,b.high,b.low,b.close].every(v=>Number.isFinite(Number(v))));
+ const rawBars=chartData.bars.slice(-120).filter(b=>[b.open,b.high,b.low,b.close].every(v=>Number.isFinite(Number(v))&&Number(v)>0)&&Number(b.high)>=Math.max(Number(b.open),Number(b.close))&&Number(b.low)<=Math.min(Number(b.open),Number(b.close))&&Number(b.high)>Number(b.low));
+ const closes=rawBars.map(b=>Number(b.close)).sort((a,b)=>a-b),medianClose=closes.length?closes[Math.floor(closes.length/2)]:0;
+ const bars=rawBars.filter(b=>medianClose>0&&Number(b.low)>=medianClose*.5&&Number(b.high)<=medianClose*1.5).slice(-90);
  if(!bars.length)return;
  const plan=chartData.plan&&chartData.plan.direction&&[chartData.plan.entry,chartData.plan.stopLoss,chartData.plan.takeProfit].every(v=>Number.isFinite(Number(v)))?chartData.plan:null;
  const activeLiquidity=chartData.activeLiquidity&&Number.isFinite(Number(chartData.activeLiquidity.price))?chartData.activeLiquidity:null;
  const preview=chartData.stageFourPreview&&[chartData.stageFourPreview.entry,chartData.stageFourPreview.stopLoss,chartData.stageFourPreview.takeProfit].every(v=>Number.isFinite(Number(v)))?chartData.stageFourPreview:null;
  const references=Array.isArray(chartData.referenceLevels)?chartData.referenceLevels.filter(x=>Number.isFinite(Number(x.price))):[];
- const values=bars.flatMap(b=>[Number(b.high),Number(b.low)]).concat(activeLiquidity?[Number(activeLiquidity.price),Number(activeLiquidity.zoneLow),Number(activeLiquidity.zoneHigh)]:[],references.map(x=>Number(x.price)));
- if(chartData.sweep){values.push(Number(chartData.sweep.level),Number(chartData.sweep.extreme))}
- if(chartData.targetLiquidity)values.push(Number(chartData.targetLiquidity.price));
- if(chartData.structure)values.push(Number(chartData.structure.breakLevel),Number(chartData.structure.fvg?.low),Number(chartData.structure.fvg?.high));
- if(chartData.entryZone)values.push(Number(chartData.entryZone.low),Number(chartData.entryZone.high));
- if(plan)values.push(Number(plan.entry),Number(plan.stopLoss),Number(plan.takeProfit));
- else if(preview)values.push(Number(preview.entry),Number(preview.stopLoss),Number(preview.takeProfit));
-
-
- const finiteValues=values.filter(Number.isFinite);if(!finiteValues.length)return;let lo=Math.min(...finiteValues),hi=Math.max(...finiteValues);if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
- const pad=(hi-lo)*.09;lo-=pad;hi+=pad;
+ const candleLows=bars.map(b=>Number(b.low)),candleHighs=bars.map(b=>Number(b.high));
+ let lo=Math.min(...candleLows),hi=Math.max(...candleHighs),candleSpan=Math.max(hi-lo,Math.abs(hi)*0.0001,1);
+ const visible=(v)=>Number.isFinite(Number(v))&&Number(v)>=lo-candleSpan*.35&&Number(v)<=hi+candleSpan*.35;
+ const overlayValues=[];
+ if(activeLiquidity&&visible(activeLiquidity.price))overlayValues.push(Number(activeLiquidity.price),Number(activeLiquidity.zoneLow),Number(activeLiquidity.zoneHigh));
+ if(chartData.sweep&&visible(chartData.sweep.level))overlayValues.push(Number(chartData.sweep.level),Number(chartData.sweep.extreme));
+ if(chartData.targetLiquidity&&visible(chartData.targetLiquidity.price))overlayValues.push(Number(chartData.targetLiquidity.price));
+ if(chartData.structure&&visible(chartData.structure.breakLevel))overlayValues.push(Number(chartData.structure.breakLevel),Number(chartData.structure.fvg?.low),Number(chartData.structure.fvg?.high));
+ if(chartData.entryZone&&visible((Number(chartData.entryZone.low)+Number(chartData.entryZone.high))/2))overlayValues.push(Number(chartData.entryZone.low),Number(chartData.entryZone.high));
+ const levels=plan||preview;
+ if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>visible(v)))overlayValues.push(Number(levels.entry),Number(levels.stopLoss),Number(levels.takeProfit));
+ references.filter(x=>visible(x.price)).slice(0,12).forEach(x=>overlayValues.push(Number(x.price)));
+ const finiteValues=candleLows.concat(candleHighs,overlayValues).filter(Number.isFinite);
+ if(!finiteValues.length)return;lo=Math.min(...finiteValues);hi=Math.max(...finiteValues);
+ if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
+ const pad=(hi-lo)*.12;lo-=pad;hi+=pad;
  const W=960,H=470,L=54,R=900,T=62,B=382,plotH=B-T,step=(R-L)*.68/bars.length,candleW=Math.max(5,Math.min(11,step*.58));
  const y=v=>T+(hi-Number(v))/(hi-lo)*plotH;
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -274,17 +281,20 @@ function renderGeminiChart(target,chartData){
  const body=document.createElement('div');body.className='gemini-chart-fullscreen-body';
  const chartWrap=document.createElement('div');chartWrap.className='gemini-chart-fullscreen-chart';
  const svg=card.querySelector('svg');let originalViewBox='0 0 960 470';
- if(svg){const clone=svg.cloneNode(true);clone.removeAttribute('role');clone.setAttribute('preserveAspectRatio','none');clone.style.width='100%';clone.style.height='100%';clone.style.display='block';chartWrap.appendChild(clone);originalViewBox=clone.getAttribute('viewBox')||originalViewBox}
+ if(svg){const clone=svg.cloneNode(true);clone.removeAttribute('role');clone.setAttribute('preserveAspectRatio','xMidYMid meet');clone.style.width='100%';clone.style.height='100%';clone.style.display='block';clone.style.touchAction='none';chartWrap.appendChild(clone);originalViewBox=clone.getAttribute('viewBox')||originalViewBox}
  const zoom=document.createElement('div');zoom.className='gemini-chart-zoom-controls';
  const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label','Zoom out');
  const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label','Zoom in');
  const reset=document.createElement('button');reset.type='button';reset.textContent='RESET';reset.setAttribute('aria-label','Reset chart zoom');
  zoom.append(minus,plus,reset);
- let zoomLevel=1;
- const applyZoom=()=>{if(!svg)return;const vb=originalViewBox.split(/\s+/).map(Number);const w=vb[2]/zoomLevel,h=vb[3]/zoomLevel;svg.setAttribute('viewBox',(vb[0]+(vb[2]-w)/2)+' '+(vb[1]+(vb[3]-h)/2)+' '+w+' '+h)};
- plus.addEventListener('click',()=>{zoomLevel=Math.min(3,zoomLevel*1.25);applyZoom()});
- minus.addEventListener('click',()=>{zoomLevel=Math.max(1,zoomLevel/1.25);applyZoom()});
- reset.addEventListener('click',()=>{zoomLevel=1;applyZoom()});
+ let zoomLevel=1,panX=0,panY=0,drag=null;
+ const base=originalViewBox.split(/\s+/).map(Number);
+ const applyZoom=()=>{if(!svg)return;const w=base[2]/zoomLevel,h=base[3]/zoomLevel,maxX=base[2]-w,maxY=base[3]-h;panX=Math.max(-maxX/2,Math.min(maxX/2,panX));panY=Math.max(-maxY/2,Math.min(maxY/2,panY));svg.setAttribute('viewBox',(base[0]+(base[2]-w)/2-panX)+' '+(base[1]+(base[3]-h)/2-panY)+' '+w+' '+h)};
+ const setZoom=z=>{zoomLevel=Math.max(1,Math.min(12,z));applyZoom()};
+ plus.addEventListener('click',()=>setZoom(zoomLevel*1.35));
+ minus.addEventListener('click',()=>setZoom(zoomLevel/1.35));
+ reset.addEventListener('click',()=>{zoomLevel=1;panX=0;panY=0;applyZoom()});
+ if(svg){svg.addEventListener('wheel',e=>{e.preventDefault();setZoom(zoomLevel*(e.deltaY<0?1.15:1/1.15))},{passive:false});svg.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,px:panX,py:panY};svg.setPointerCapture?.(e.pointerId)});svg.addEventListener('pointermove',e=>{if(!drag)return;const rect=svg.getBoundingClientRect(),scale=base[2]/Math.max(1,rect.width)/zoomLevel;panX=drag.px-(e.clientX-drag.x)*scale;panY=drag.py-(e.clientY-drag.y)*scale;applyZoom()});const endDrag=()=>{drag=null};svg.addEventListener('pointerup',endDrag);svg.addEventListener('pointercancel',endDrag)}
  const levels=chartData.plan||chartData.stageFourPreview||null;
  const table=document.createElement('div');table.className='gemini-scenario-table';
  const heading2=document.createElement('div');heading2.className='gemini-scenario-title';heading2.textContent='TRADE SCENARIO · '+(levels?(chartData.plan?'VALIDATED':'PROJECTED · NOT CONFIRMED'):'WAITING FOR STAGE 4');
@@ -306,8 +316,8 @@ $('newChatBtn').addEventListener('click',()=>{chatHistory.length=0;$('chatMessag
 .gemini-chart-fullscreen{padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);overflow-y:auto;overflow-x:hidden}
 .gemini-chart-fullscreen-top{min-height:50px}
 .gemini-chart-fullscreen-body{justify-content:flex-start;gap:8px;padding-bottom:12px}
-.gemini-chart-fullscreen-chart{height:68dvh;min-height:440px;max-height:900px;width:100%;flex:0 0 auto;background:#080808;border:1px solid #2b2020;border-radius:8px;overflow:hidden}
-.gemini-chart-fullscreen-chart svg{width:100%!important;height:100%!important;max-height:none!important;object-fit:fill}
+.gemini-chart-fullscreen-chart{height:72dvh;min-height:460px;max-height:1000px;width:100%;flex:0 0 auto;background:#080808;border:1px solid #2b2020;border-radius:8px;overflow:hidden}
+.gemini-chart-fullscreen-chart svg{width:100%!important;height:100%!important;max-height:none!important;object-fit:contain}
 .gemini-chart-zoom-controls{display:flex;justify-content:center;align-items:center;gap:12px;flex-shrink:0}
 .gemini-chart-zoom-controls button{min-width:48px;height:38px;border:1px solid #713039;border-radius:9px;background:#190d0f;color:#fff;font-size:20px;font-weight:800}
 .gemini-chart-zoom-controls button:last-child{font-size:11px;min-width:72px}
