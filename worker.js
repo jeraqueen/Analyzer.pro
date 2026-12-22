@@ -161,19 +161,29 @@ function refreshSignals(showLoading=true,force=false){
       ||Number(b.stages?.[Math.min(Number(b.completedStages)||0,5)]?.progress||0)-Number(a.stages?.[Math.min(Number(a.completedStages)||0,5)]?.progress||0));
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&!["BTCUSD","ETHUSD","XRPUSD"].includes(x.symbol)&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
   const rows=ranked.map((x,i)=>{const p=Number(x.progress||0).toFixed(2)+"%",d=x.planReady?x.direction:"WAIT";if(i<3)return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol)+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+p+'</span></div>'+renderSignalCard(x,true)+'</div>';return '<details class="market-rank-expand"><summary><span class="market-rank-number">'+(i+1)+'</span><span class="market-rank-summary-name">'+escHtml(x.symbol)+'<small>'+escHtml(d)+' · '+escHtml(x.status||"MONITORING")+'</small></span><span class="market-rank-value">'+p+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+renderSignalCard(x)+'</div></details>'}).join("");
-  const allJournal=results.flatMap(x=>Array.isArray(x.journalEntries)?x.journalEntries:[]).filter(x=>x&&x.plan&&["OPEN","WIN","LOSS"].includes(x.status));
+  // Count recorded outcomes even when legacy records lack a complete plan object.
+  const journalTime=x=>Number(x?.closedAt||x?.createdAt||x?.at||0);
+  const journalKey=x=>String(x?.setupId||[x?.symbol||"",x?.createdAt||x?.at||"",x?.status||"",x?.direction||""].join("|"));
+  const journalMap=new Map();
+  for(const item of results.flatMap(x=>Array.isArray(x.journalEntries)?x.journalEntries:[])){
+    const status=String(item?.status||"").toUpperCase();
+    if(!item||!["OPEN","WIN","LOSS"].includes(status))continue;
+    const record={...item,status},key=journalKey(record),saved=journalMap.get(key);
+    if(!saved||journalTime(record)>=journalTime(saved))journalMap.set(key,record);
+  }
+  const allJournal=[...journalMap.values()].sort((a,b)=>journalTime(b)-journalTime(a));
   const wins=allJournal.filter(x=>x.status==="WIN").length,losses=allJournal.filter(x=>x.status==="LOSS").length,openTrades=allJournal.filter(x=>x.status==="OPEN").length,closed=wins+losses,winRate=closed?wins/closed*100:0;
   const eatDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const todayClosed=allJournal.filter(x=>x.closedAt&&new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(x.closedAt*1000))===eatDay);
   const todayWins=todayClosed.filter(x=>x.status==="WIN").length,todayLosses=todayClosed.filter(x=>x.status==="LOSS").length,todayRate=todayClosed.length?todayWins/todayClosed.length*100:0;
   const journalRows=allJournal.sort((a,b)=>b.createdAt-a.createdAt).slice(0,40).map(x=>'<div class="journal-row"><div><strong>'+escHtml(x.symbol)+' · '+escHtml(x.direction||"—")+'</strong><small>'+new Date(x.createdAt*1000).toLocaleString("en-KE",{timeZone:"Africa/Nairobi"})+' EAT · Entry '+escHtml(String(x.plan?.entry??"—"))+'</small></div><div class="journal-result '+(x.status==="WIN"?"positive":x.status==="LOSS"?"negative":"open")+'">'+escHtml(x.status==="OPEN"?(x.liveStatus||"OPEN"):x.status)+'<small>'+(x.status==="OPEN"?(Number(x.liveR)>=0?"+":"")+Number(x.liveR||0).toFixed(2)+"R":(Number(x.finalR)>=0?"+":"")+Number(x.finalR||0).toFixed(2)+"R")+'</small></div></div>').join("");
-  const eatDate=value=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(value*1000));
+  const eatDate=value=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date((Number(value)||0)*1000));
   const todayKey=eatDate(Date.now()/1000),todayMidnight=Date.parse(todayKey+"T00:00:00Z"),dayOffset=key=>Math.round((todayMidnight-Date.parse(key+"T00:00:00Z"))/86400000);
-  const journalItem=x=>{const when=x.closedAt||x.createdAt,ratio=x.status==="OPEN"?(Number(x.liveR)>=0?"+":"")+Number(x.liveR||0).toFixed(2)+"R":(Number(x.finalR)>=0?"+":"")+Number(x.finalR||0).toFixed(2)+"R",hits=new Set(x.targetHits||[]),milestones=(Array.isArray(x.plan?.targets)?x.plan.targets.slice(0,3):[]).map((t,i)=>"TP"+(i+1)+" "+(hits.has(i+1)?"HIT":"NOT HIT")).join(" · ");return '<div class="journal-row"><div><strong>'+escHtml(x.symbol)+' · '+escHtml(x.direction||"—")+'</strong><small>'+new Date(when*1000).toLocaleString("en-KE",{timeZone:"Africa/Nairobi"})+' EAT · '+(x.status==="OPEN"?"Entry "+escHtml(String(x.plan?.entry??"—")):"Exit "+escHtml(String(x.exitPrice??"—")))+'</small><small class="journal-target-history">'+escHtml(milestones||"TP milestone data unavailable")+'</small></div><div class="journal-result '+(x.status==="WIN"?"positive":x.status==="LOSS"?"negative":"open")+'">'+escHtml(x.status)+'<small>'+ratio+'</small></div></div>'};
+  const journalItem=x=>{const when=x.closedAt||x.createdAt||x.at||0,ratio=x.status==="OPEN"?(Number(x.liveR)>=0?"+":"")+Number(x.liveR||0).toFixed(2)+"R":(Number(x.finalR)>=0?"+":"")+Number(x.finalR||0).toFixed(2)+"R",hits=new Set(x.targetHits||[]),milestones=(Array.isArray(x.plan?.targets)?x.plan.targets.slice(0,3):[]).map((t,i)=>"TP"+(i+1)+" "+(hits.has(i+1)?"HIT":"NOT HIT")).join(" · ");return '<div class="journal-row"><div><strong>'+escHtml(x.symbol)+' · '+escHtml(x.direction||"—")+'</strong><small>'+new Date(when*1000).toLocaleString("en-KE",{timeZone:"Africa/Nairobi"})+' EAT · '+(x.status==="OPEN"?"Entry "+escHtml(String(x.plan?.entry??"—")):"Exit "+escHtml(String(x.exitPrice??"—")))+'</small><small class="journal-target-history">'+escHtml(milestones||"TP milestone data unavailable")+'</small></div><div class="journal-result '+(x.status==="WIN"?"positive":x.status==="LOSS"?"negative":"open")+'">'+escHtml(x.status)+'<small>'+ratio+'</small></div></div>'};
   const activeJournal=allJournal.filter(x=>x.status==="OPEN").sort((a,b)=>b.createdAt-a.createdAt);
   const activeJournalPanel=activeJournal.length?'<section class="journal-live-section"><div class="journal-live-heading"><span class="journal-live-pulse"></span><strong>LIVE · OPEN TRADES</strong><b>'+activeJournal.length+' ACTIVE</b></div>'+activeJournal.map(x=>{const entry=Number(x.plan?.entry),savedTargets=Array.isArray(x.plan?.targets)?x.plan.targets:[],finalTP=Number(x.plan?.takeProfit??savedTargets.at(-1)?.price),riskDistance=Math.abs(entry-Number(x.plan?.stopLoss)),targets=savedTargets.length===3?savedTargets:(Number.isFinite(entry)&&Number.isFinite(finalTP)&&finalTP!==entry?[0.30,0.60,1].map((f,i)=>({label:'TP'+(i+1),price:entry+(finalTP-entry)*f,riskReward:riskDistance>0?Math.abs(finalTP-entry)*f/riskDistance:0})):[]),tp=targets.length?Number(targets.at(-1).price):finalTP,nowPrice=Number(x.currentPrice),sign=x.direction==="BUY"?1:-1,reward=Math.abs(tp-entry),risk=Math.abs(entry-Number(x.plan?.stopLoss)),derivedMove=(nowPrice-entry)*sign,pct=entry>0&&reward>0&&Number.isFinite(nowPrice)?Math.max(-100,Math.min(100,derivedMove/reward*100)):Number(x.targetProgressPercent||0),bar=Math.min(100,Math.abs(pct)),r=risk>0&&Number.isFinite(nowPrice)?derivedMove/risk:Number(x.liveR||0),positive=r>=0,targetHits=new Set(x.targetHits||[]),targetRows=targets.map((t,i)=>'<span class="journal-target '+(targetHits.has(i+1)?'positive':'')+'" data-journal-tp="'+(i+1)+'">TP'+(i+1)+' '+escHtml(String(t.price))+' · '+(targetHits.has(i+1)?'HIT':'WAITING')+'</span>').join('');return '<article class="journal-live-card" data-journal-live-card data-journal-symbol="'+escHtml(x.symbol)+'" data-direction="'+escHtml(x.direction||"")+'" data-entry="'+entry+'" data-stop="'+Number(x.plan?.stopLoss)+'" data-target="'+tp+'" data-targets="'+escHtml(JSON.stringify(targets))+'" data-target-hits="'+escHtml(JSON.stringify([...(x.targetHits||[])]))+'" data-validity="'+escHtml(x.validity||"")+'"><div class="journal-live-card-head"><div><strong>'+escHtml(x.symbol)+'</strong><small>'+escHtml(x.direction||"—")+' · ENTRY '+escHtml(String(x.plan?.entry??"—"))+'</small></div><span class="journal-live-r '+(positive?"positive":"negative")+'" data-journal-r>'+(positive?"+":"")+r.toFixed(2)+'R</span></div><div class="journal-live-prices"><span>NOW <b data-journal-now>'+escHtml(String(x.currentPrice??"—"))+'</b></span><span>FINAL TARGET <b>'+escHtml(String(tp??"—"))+'</b></span><span>STOP <b>'+escHtml(String(x.plan?.stopLoss??"—"))+'</b></span></div><div class="journal-live-progress '+(pct<0?'against':'favour')+'"><span data-journal-progressbar style="width:'+bar+'%"></span></div><div class="journal-live-prices">'+(targetRows||'<span>TP1–TP3 <b>Waiting for a valid saved target</b></span>')+'</div><div class="journal-live-foot"><span class="journal-break-even" data-journal-breakeven>'+(x.breakEvenSuggested?'TP1 + TP2 HIT · MOVE SL TO ENTRY '+escHtml(String(x.breakEvenPrice??entry)):'BREAK-EVEN · after TP1 and TP2')+'</span></div><div class="journal-live-foot"><span data-journal-progresslabel>'+(pct<0?"MOVING AGAINST · ":"TOWARD TARGET · ")+Math.abs(pct).toFixed(1)+'%</span><span data-journal-advice>'+escHtml(x.advice||"CHECKING SETUP")+'</span></div><div class="journal-live-foot"><span data-journal-riskused>RISK USED · '+Number(x.adverseRiskUsedPercent||0).toFixed(1)+'%</span><span data-journal-validity>'+escHtml(x.validity||"AWAITING STRUCTURE CHECK")+'</span></div><small class="trade-monitor-note" data-journal-reason>'+escHtml(x.reason||"Waiting for the next structural scan.")+'</small></article>'}).join('')+'</section>':'<section class="journal-live-section journal-live-empty"><div class="journal-live-heading"><strong>LIVE · OPEN TRADES</strong><b>0 ACTIVE</b></div><p>No open trades right now. New validated trades will appear here with live progress.</p></section>';
   const groups=[{id:"today",label:"Today",min:0,max:0},{id:"yesterday",label:"Yesterday",min:1,max:1},{id:"week",label:"Last week",min:2,max:7},{id:"month",label:"Last month",min:8,max:30},{id:"older",label:"Older",min:31,max:99999}];
-  const grouped=groups.map((g,i)=>{const items=allJournal.filter(x=>{const d=dayOffset(eatDate(x.closedAt||x.createdAt));return d>=g.min&&d<=g.max}).sort((a,b)=>(b.closedAt||b.createdAt)-(a.closedAt||a.createdAt));return '<div class="journal-period-list" data-journal-period="'+g.id+'" '+(i===0?'':'hidden')+'>'+(items.map(journalItem).join("")||'<p class="sub">No trades in this period.</p>')+'</div>'}).join("");
+  const grouped=groups.map((g,i)=>{const items=allJournal.filter(x=>{const d=dayOffset(eatDate(x.closedAt||x.createdAt||x.at||0));return d>=g.min&&d<=g.max}).sort((a,b)=>(b.closedAt||b.createdAt||b.at||0)-(a.closedAt||a.createdAt||a.at||0));return '<div class="journal-period-list" data-journal-period="'+g.id+'" '+(i===0?'':'hidden')+'>'+(items.map(journalItem).join("")||'<p class="sub">No trades in this period.</p>')+'</div>'}).join("");
   const periodMenu='<details class="journal-filter"><summary aria-label="Choose trade history period"><span class="journal-hamburger">☰</span><span>TRADE HISTORY</span><span class="journal-filter-current">TODAY</span></summary><div class="journal-filter-options">'+groups.map(g=>'<button type="button" class="journal-period-choice" data-period="'+g.id+'">'+g.label+'</button>').join("")+'</div></details>';
   const journalPanel='<section class="trade-journal"><div class="journal-heading"><strong>TRADE PERFORMANCE</strong><div class="journal-heading-actions"><span>'+allJournal.length+' records</span>'+periodMenu+'</div></div><div class="journal-stats"><div><small>TODAY · WIN RATE</small><b>'+todayRate.toFixed(1)+'%</b><small>'+todayWins+' wins · '+todayLosses+' losses</small></div><div><small>ALL-TIME · WIN RATE</small><b>'+winRate.toFixed(1)+'%</b><small>'+wins+' wins · '+losses+' losses</small></div><div><small>ACTIVE TRADES</small><b>'+openTrades+'</b><small>Still monitored</small></div></div>'+activeJournalPanel+'<div class="journal-periods">'+grouped+'</div><p class="journal-disclaimer">WIN/LOSS uses Analyzer Pro planned TP/SL levels, not broker-account cash P&amp;L.</p></section>';
   $("journalContent").innerHTML=journalPanel;
@@ -668,10 +678,44 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       try{
       // Load durable journal before candle analysis so a later feed/analysis error
       // cannot hide previously saved records from the Journal page.
-      try{stub=await scannerObjectState(env,symbol)}catch{}
-      if(stub){try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{}}
+      let stateReadError=null;
+      try{stub=await scannerObjectState(env,symbol)}catch(e){stateReadError=String(e?.message||e)}
+      if(stub&&!stateReadError){
+        try{
+          const stateResponse=await stub.fetch("https://scanner-state/state");
+          if(!stateResponse.ok)throw Error("Durable Object returned HTTP "+stateResponse.status);
+          state=await stateResponse.json();
+        }catch(e){stateReadError=String(e?.message||e)}
+      }
+      if(!stub&&!stateReadError)stateReadError="Durable Object namespace unavailable";
+      if(stateReadError)throw Error("Persistent scanner/journal state read failed: "+stateReadError);
       const setups=state.setups||{};
       journal=Array.isArray(state.journal)?state.journal:[];
+      // Recover terminal history from the durable setup archive if an older
+      // release wrote the outcome to setups.history but not to journal[].
+      // Only explicit WIN/LOSS outcomes are migrated; no result is inferred.
+      const recoveredAt=new Set(journal.map(x=>String(x?.setupId||"")).filter(Boolean));
+      for(const [id,setup] of Object.entries(setups)){
+        if(!id||id==="__active"||!setup||typeof setup!=="object"||recoveredAt.has(id))continue;
+        const history=Array.isArray(setup.history)?setup.history:[];
+        const terminal=history.slice().reverse().find(h=>["WIN","LOSS"].includes(String(h?.type||"").toUpperCase()));
+        const status=["WIN","LOSS"].includes(String(setup.status||"").toUpperCase())?String(setup.status).toUpperCase():String(terminal?.type||"").toUpperCase();
+        if(!["WIN","LOSS"].includes(status))continue;
+        const plan=setup.plan&&typeof setup.plan==="object"?setup.plan:null;
+        const direction=String(setup.direction||plan?.direction||"").toUpperCase();
+        const entry=Number(plan?.entry),stop=Number(plan?.stopLoss),exitPrice=Number(setup.exitPrice??terminal?.price);
+        const risk=Math.abs(entry-stop),sign=direction==="BUY"?1:direction==="SELL"?-1:0;
+        const finalR=sign&&risk>0&&Number.isFinite(exitPrice)?((exitPrice-entry)*sign)/risk:null;
+        journal.push({
+          setupId:id,symbol:String(setup.symbol||symbol),session:setup.session||null,direction,
+          plan:plan?{...plan}:null,status,
+          createdAt:Number(setup.createdAt||setup.sweepTime||terminal?.at||setup.closedAt||now),
+          closedAt:Number(setup.closedAt||terminal?.at||now),
+          exitPrice:Number.isFinite(exitPrice)?exitPrice:null,finalR:Number.isFinite(finalR)?finalR:null,
+          targetHits:Array.isArray(setup.targetHits)?setup.targetHits:[],recoveredFrom:"durable-setup-history"
+        });
+        recoveredAt.add(id);
+      }
       const activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
       // Never restore a setup whose journal trade has already reached TP or SL.
