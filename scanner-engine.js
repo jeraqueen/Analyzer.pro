@@ -56,7 +56,7 @@ const sessionAt = t => {
   if (tokyo.hour >= 9 && tokyo.hour < 17) return "Asian";
   return "Dead zone";
 };
-const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "4h": 32400, "1d": 172800 };
+const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "1h": 7200, "4h": 32400, "1d": 172800 };
 const biasOf = bars => {
   if (!bars || bars.length < 8) return "UNKNOWN";
   const recent = bars.slice(-8);
@@ -153,7 +153,7 @@ function makePools(d, price, now) {
   }
   // Build structural swing and equal-high/low pools independently on M1, M5 and M15.
   // M15 remains context; M1/M5 provide the nearer liquidity used by the scalp scanner.
-  for (const tf of ["1m","5m","15m"]) {
+  for (const tf of ["1m","5m","15m","1h"]) {
     const source = d[tf] || [], recent = source.slice(tf==="1m"?-180:-120);
     if (recent.length < 5) continue;
     const atr = atrOf(recent);
@@ -175,11 +175,11 @@ function makePools(d, price, now) {
       }
       const tfLabel = tf.toUpperCase();
       for (const g of groups.filter(x => x.times.length >= 2)) {
-        pools.push({ label: side === "HIGH" ? "Equal highs · " + tfLabel + " EQH" : "Equal lows · " + tfLabel + " EQL", side, price: avg(g.times, () => g.price), quality: 0.9, touches: g.times.length, formedAt: Math.max(...g.times) + (tf==="1m"?60:tf==="5m"?300:900) });
+        pools.push({ label: side === "HIGH" ? "Equal highs · " + tfLabel + " EQH" : "Equal lows · " + tfLabel + " EQL", side, price: avg(g.times, () => g.price), quality: 0.9, touches: g.times.length, formedAt: Math.max(...g.times) + (tf==="1m"?60:tf==="5m"?300:tf==="15m"?900:3600), timeframe:tf.toUpperCase() });
       }
       // Keep only the latest meaningful confirmed pivots per side/timeframe.
       for (const p of pivots.slice(-8)) {
-        add(tfLabel + " swing " + side.toLowerCase(), side, p.price, [p], tf==="1m"?0.62:tf==="5m"?0.68:0.72, p.time + (tf==="1m"?120:tf==="5m"?600:1800));
+        add(tfLabel + " swing " + side.toLowerCase(), side, p.price, [p], tf==="1m"?0.62:tf==="5m"?0.68:tf==="15m"?0.72:0.78, p.time + (tf==="1m"?120:tf==="5m"?600:tf==="15m"?1800:7200));
       }
     }
   }
@@ -188,6 +188,25 @@ function makePools(d, price, now) {
   const tolerance = Math.max(atrOf(m15.slice(-100)) * 0.12, Math.abs(price || 1) * 0.00002);
   return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
     .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
+}
+function buildMainLiquidityPools(pools, price) {
+  const nearest = (items, side) => items.filter(x => x.side === side && Number.isFinite(Number(x.price)))
+    .sort((a,b) => Math.abs(Number(a.price)-price)-Math.abs(Number(b.price)-price))[0] || null;
+  const pd = pools.filter(x => /Previous day (high|low)/i.test(x.label));
+  const equal = pools.filter(x => /Equal highs|Equal lows/i.test(x.label));
+  const equalH1 = equal.filter(x => String(x.timeframe || x.label).includes("H1"));
+  const equalM15 = equal.filter(x => String(x.timeframe || x.label).includes("M15"));
+  const eqSource = equalH1.length ? equalH1 : equalM15.length ? equalM15 : equal;
+  const session = pools.filter(x => /Asian|London|New York/i.test(x.label) && /(high|low)/i.test(x.label));
+  const pack = (key,label,timeframe,items) => {
+    const high=nearest(items,"HIGH"), low=nearest(items,"LOW");
+    return {key,label,timeframe,high:high?{label:high.label,price:high.price}:null,low:low?{label:low.label,price:low.price}:null};
+  };
+  return [
+    pack("previous-day","Previous Day High / Low","D1",pd),
+    pack("equal-levels","Equal Highs / Equal Lows",equalH1.length?"H1":equalM15.length?"M15":"M5",eqSource),
+    pack("session-range","Session High / Low","M5",session)
+  ];
 }
 function findSweep(bars, pool, direction, fromTime, atr) {
   const relevant = bars.filter(x => x.time >= fromTime);
@@ -257,8 +276,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const contextReason = monitorOnly ? "Dead zone · market analysis only; entries disabled" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
-  const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds);
-  if (!contextOk) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: contextReason + " · liquidity mapping continues; trade stages require aligned H4/D1 bias.", stages, progress: 0, completedStages: 0, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh,distance:p.distance,active:false})), setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
+  const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds), mainLiquidityPools = buildMainLiquidityPools(allPools, price);
+  if (!contextOk) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: contextReason + " · liquidity mapping continues; trade stages require aligned H4/D1 bias.", stages, progress: 0, completedStages: 0, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, mainLiquidityPools, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh,distance:p.distance,active:false})), setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const sourcePatterns={
     "previous NY high/low":/Previous New York/,
     "previous London high/low":/Previous London/,
@@ -268,7 +287,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     "completed London range":/Completed London/,
     "PWH/PWL":/Previous week/,
     "EQH/EQL":/Equal highs|Equal lows/,
-    "swing points":/(?:M1|M5|M15) swing/,
+    "swing points":/(?:M1|M5|M15|H1) swing/,
     "developing London range":/Developing London/,
     "developing New York range":/Developing New York/
   };
@@ -278,7 +297,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const rangeBars = session === "Asian" ? [] : m15.slice(-20);
   const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
   const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
-  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
+  if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: allPools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const prior = stored?.activeSetup || {};
   const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
@@ -303,7 +322,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const startDistance=approachRadius;
   const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
-  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
+  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})) };
   // Search the full available history since the liquidity pool formed.
   // approachTime is not a valid lower bound: the sweep may have happened
   // before this worker first noticed price approaching the pool.
@@ -316,7 +335,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const formationOk = chosen.proximity >= 0.85 || !!sweep || !!prior.lockedStages?.[1]?.confirmed;
   stages[1] = prior.lockedStages?.[1]?.confirmed
     ? { ...prior.lockedStages[1] }
-    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · " + (sweep ? "historical approach and sweep detected" : "distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "%"), "M1/M15");
+    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · " + (sweep ? "historical approach and sweep detected" : "distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "%"), "H1/M15");
   if (prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
@@ -501,7 +520,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     symbol, direction: plan && !entryWindowExpired ? direction : "WAIT", setupDirection: direction, setupId, status: entryWindowExpired ? "ENTRY WINDOW PASSED" : plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible: alertEligible && !entryWindowExpired, stages, planReady: !!plan && !entryWindowExpired, plan: entryWindowExpired ? null : plan, entryWindowExpired,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
-    liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
+    mainLiquidityPools, liquidityLevels: pools.sort((a,b)=>a.distance-b.distance).slice(0,20).map(p=>({label:p.label,side:p.side,price:p.price,zoneLow:p.zoneLow,zoneHigh:p.zoneHigh})),
     sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
     entryZone, reason: entryWindowExpired ? "Entry window passed · price has already retraced and continued. No late entry; scanning for fresh liquidity." : contextReason, setup, startDistance, pool: chosen
   };
