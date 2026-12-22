@@ -998,13 +998,16 @@ export default {
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/execute-trade") return handleExecuteTrade(request, env);
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return Response.redirect(new URL("/api/home?appVersion=828", url.origin).toString(), 302);
-    const assetResponse = await env.ASSETS.fetch(request);
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname.endsWith(".html"))) {
-      const headers = new Headers(assetResponse.headers);
-      headers.set("Cache-Control", "no-store, max-age=0, must-revalidate");
-      return new Response(assetResponse.body, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
+    if (env.ASSETS) {
+      const assetResponse = await env.ASSETS.fetch(request);
+      if (request.method === "GET" && (url.pathname === "/" || url.pathname.endsWith(".html"))) {
+        const headers = new Headers(assetResponse.headers);
+        headers.set("Cache-Control", "no-store, max-age=0, must-revalidate");
+        return new Response(assetResponse.body, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
+      }
+      return assetResponse;
     }
-    return assetResponse;
+    return new Response("Not found", { status: 404 });
   }
 };
 
