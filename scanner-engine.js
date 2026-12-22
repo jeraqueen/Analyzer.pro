@@ -174,7 +174,8 @@ function buildMainLiquidityPools(pools, price) {
   const sessionPools = pools.filter(x => /Asian|London|New York/i.test(x.label) && /(high|low)/i.test(x.label));
   const sessionGroups = new Map();
   for (const x of sessionPools) {
-    const key=x.label.replace(/\\s+(high|low)$/i,"");
+    const sessionMatch=x.label.match(/^Session (?:high|low) · (.+)$/i);
+    const key=sessionMatch?"Session · "+sessionMatch[1]:x.label.replace(/\\s+(high|low)$/i,"");
     if(!sessionGroups.has(key))sessionGroups.set(key,[]);
     sessionGroups.get(key).push(x);
   }
