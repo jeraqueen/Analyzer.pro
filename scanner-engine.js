@@ -376,9 +376,16 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       const lastTouch = touchedBars.at(-1);
       const continuation = lastTouch ? zoneBars.filter(c => c.time >= lastTouch.time).at(-1) : null;
       const expiryBuffer = Math.max(atr5 * 0.15, 1e-9);
-      entryWindowExpired = !!lastTouch && !inside && !!continuation && (direction === "BUY"
+      const movedAwayAfterTouch = !!lastTouch && !inside && !!continuation && (direction === "BUY"
         ? continuation.close > selectedZone.high + expiryBuffer
         : continuation.close < selectedZone.low - expiryBuffer);
+      // Do not pin a market at Stage 4 forever when the impulse runs away.
+      // Expire only after 18 completed M5 bars (90 minutes) AND a material
+      // extension of 1.5 ATR beyond the untouched entry zone.
+      const staleUnretraced = !lastTouch && zoneBars.length >= 18 && (direction === "BUY"
+        ? price > selectedZone.high + atr5 * 1.5
+        : price < selectedZone.low - atr5 * 1.5);
+      entryWindowExpired = movedAwayAfterTouch || staleUnretraced;
       const zoneTf = selectedZone.source.startsWith("M1") ? "M1" : "M5";
       stages[4] = entryWindowExpired
         ? { ...stage(STAGE_NAMES[4], 0, false, "ENTRY WINDOW PASSED · this setup is closed. Do not enter late; the scanner is excluding this swept pool and selecting fresh liquidity.", zoneTf), status: "EXPIRED" }
