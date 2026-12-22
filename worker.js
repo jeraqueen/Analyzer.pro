@@ -172,6 +172,8 @@ function refreshSignals(showLoading=true,force=false){
     if(!saved||journalTime(record)>=journalTime(saved))journalMap.set(key,record);
   }
   const allJournal=[...journalMap.values()].sort((a,b)=>journalTime(b)-journalTime(a));
+  const journalReadFailures=results.filter(x=>x&&x.journalAvailable===false);
+  const journalWriteFailures=results.filter(x=>x&&x.statePersistenceError);
   const wins=allJournal.filter(x=>x.status==="WIN").length,losses=allJournal.filter(x=>x.status==="LOSS").length,openTrades=allJournal.filter(x=>x.status==="OPEN").length,closed=wins+losses,winRate=closed?wins/closed*100:0;
   const eatDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const todayClosed=allJournal.filter(x=>x.closedAt&&new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(x.closedAt*1000))===eatDay);
@@ -185,7 +187,8 @@ function refreshSignals(showLoading=true,force=false){
   const groups=[{id:"today",label:"Today",min:0,max:0},{id:"yesterday",label:"Yesterday",min:1,max:1},{id:"week",label:"Last week",min:2,max:7},{id:"month",label:"Last month",min:8,max:30},{id:"older",label:"Older",min:31,max:99999}];
   const grouped=groups.map((g,i)=>{const items=allJournal.filter(x=>{const d=dayOffset(eatDate(x.closedAt||x.createdAt||x.at||0));return d>=g.min&&d<=g.max}).sort((a,b)=>(b.closedAt||b.createdAt||b.at||0)-(a.closedAt||a.createdAt||a.at||0));return '<div class="journal-period-list" data-journal-period="'+g.id+'" '+(i===0?'':'hidden')+'>'+(items.map(journalItem).join("")||'<p class="sub">No trades in this period.</p>')+'</div>'}).join("");
   const periodMenu='<details class="journal-filter"><summary aria-label="Choose trade history period"><span class="journal-hamburger">☰</span><span>TRADE HISTORY</span><span class="journal-filter-current">TODAY</span></summary><div class="journal-filter-options">'+groups.map(g=>'<button type="button" class="journal-period-choice" data-period="'+g.id+'">'+g.label+'</button>').join("")+'</div></details>';
-  const journalPanel='<section class="trade-journal"><div class="journal-heading"><strong>TRADE PERFORMANCE</strong><div class="journal-heading-actions"><span>'+allJournal.length+' records</span>'+periodMenu+'</div></div><div class="journal-stats"><div><small>TODAY · WIN RATE</small><b>'+todayRate.toFixed(1)+'%</b><small>'+todayWins+' wins · '+todayLosses+' losses</small></div><div><small>ALL-TIME · WIN RATE</small><b>'+winRate.toFixed(1)+'%</b><small>'+wins+' wins · '+losses+' losses</small></div><div><small>ACTIVE TRADES</small><b>'+openTrades+'</b><small>Still monitored</small></div></div>'+activeJournalPanel+'<div class="journal-periods">'+grouped+'</div><p class="journal-disclaimer">WIN/LOSS uses Analyzer Pro planned TP/SL levels, not broker-account cash P&amp;L.</p></section>';
+  const journalHealth=journalReadFailures.length?'<p class="journal-disclaimer">HISTORY READ WARNING · '+journalReadFailures.length+' market storage read(s) failed: '+escHtml(journalReadFailures.map(x=>x.symbol).join(', '))+'. The displayed count may be incomplete; stored records have not been deleted.</p>':journalWriteFailures.length?'<p class="journal-disclaimer">SAVE WARNING · '+journalWriteFailures.length+' market journal write(s) need retry: '+escHtml(journalWriteFailures.map(x=>x.symbol).join(', '))+'.</p>':'';
+  const journalPanel='<section class="trade-journal"><div class="journal-heading"><strong>TRADE PERFORMANCE</strong><div class="journal-heading-actions"><span>'+allJournal.length+' records'+(journalReadFailures.length?' · INCOMPLETE':'')+'</span>'+periodMenu+'</div></div>'+journalHealth+'<div class="journal-stats"><div><small>TODAY · WIN RATE</small><b>'+todayRate.toFixed(1)+'%</b><small>'+todayWins+' wins · '+todayLosses+' losses</small></div><div><small>ALL-TIME · WIN RATE</small><b>'+winRate.toFixed(1)+'%</b><small>'+wins+' wins · '+losses+' losses</small></div><div><small>ACTIVE TRADES</small><b>'+openTrades+'</b><small>Still monitored</small></div></div>'+activeJournalPanel+'<div class="journal-periods">'+grouped+'</div><p class="journal-disclaimer">WIN/LOSS uses Analyzer Pro planned TP/SL levels, not broker-account cash P&amp;L.</p></section>';
   $("journalContent").innerHTML=journalPanel;
   connectJournalLiveFeed(activeJournal);
   const allMarketRows=results.map(x=>{
@@ -638,7 +641,7 @@ async function handleJournalTick(request,env){
   if(!SCAN_SYMBOLS.has(symbol)||!Number.isFinite(price)||price<=0)return Response.json({error:"Invalid symbol or price"},{status:400});
   let stub;try{stub=await scannerObjectState(env,symbol)}catch{}
   if(!stub)return Response.json({error:"Journal storage unavailable; result not changed"},{status:503});
-  let state;try{state=await(await stub.fetch("https://scanner-state/state")).json()}catch{return Response.json({error:"Journal state unavailable; retry next tick"},{status:503})}
+  let state;try{const response=await stub.fetch("https://scanner-state/state");if(!response.ok)throw Error("Durable Object returned HTTP "+response.status);state=await response.json()}catch(e){return Response.json({error:"Journal state unavailable; retry next tick: "+String(e?.message||e)},{status:503})}
   const journal=Array.isArray(state.journal)?state.journal:[],trade=journal.filter(x=>x.status==="OPEN"&&x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt)[0];
   if(!trade?.plan)return Response.json({ok:true,closed:false,status:"NO_OPEN_TRADE"});
   const p=trade.plan,entry=Number(p.entry),sl=Number(p.stopLoss),sign=trade.direction==="BUY"?1:-1,risk=Math.abs(entry-sl),move=(price-entry)*sign;
@@ -674,11 +677,10 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
-      let stub=null,state={modes:{...DEFAULT_MODES},setups:{},journal:[]},journal=[];
+      let stub=null,state={modes:{...DEFAULT_MODES},setups:{},journal:[]},journal=[],stateReadError=null;
       try{
       // Load durable journal before candle analysis so a later feed/analysis error
       // cannot hide previously saved records from the Journal page.
-      let stateReadError=null;
       try{stub=await scannerObjectState(env,symbol)}catch(e){stateReadError=String(e?.message||e)}
       if(stub&&!stateReadError){
         try{
@@ -915,16 +917,23 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }
       }
       result.journalLive=journalRecord&&journalRecord.status==="OPEN"?{currentPrice:journalRecord.currentPrice,liveStatus:journalRecord.liveStatus,liveR:journalRecord.liveR,targetProgressPercent:journalRecord.targetProgressPercent}:null;
-      result.journalEntries=journal.filter(x=>x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100);
+      result.journalEntries=journal.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
+      result.journalAvailable=true;
       result.history=result.setupId?(setups[result.setupId]?.history||[]):[];
       result.journalCount=journal.length;
       if(Object.keys(errors).length){result.providerErrors=errors;if(result.status==="FEED DELAYED")result.reason=(result.reason||"Feed delayed")+". Provider details: "+Object.entries(errors).map(([tf,msg])=>tf+" "+String(msg).slice(0,110)).join(" | ");}
-      if(stub){try{await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})})}
-      catch(e){result.statePersistenceError=String(e?.message||e)}}else{result.statePersistenceError="Durable Object storage unavailable; live scan ran without persisted history."}
+      if(stub){
+        try{
+          const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
+          if(!saved.ok)throw Error("Durable Object write returned HTTP "+saved.status);
+          const confirmation=await saved.json().catch(()=>null);
+          if(!confirmation||confirmation.ok!==true)throw Error("Durable Object did not confirm journal persistence");
+        }catch(e){result.statePersistenceError=String(e?.message||e)}
+      }else{result.statePersistenceError="Durable Object storage unavailable; live scan ran without persisted history."}
       return result;
       }catch(error){
         const message=String(error?.message||error||"Unknown scanner error").slice(0,500);
-        return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session,mode:session==="Dead zone"?"OFF":"LIVE",reason:"Symbol scan failed safely: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scan could not complete for this symbol.",timeframe:""})),planReady:false,plan:null,journalEntries:journal.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.createdAt||b.at||0)-Number(a.createdAt||a.at||0)).slice(0,100),journalCount:journal.length,generatedAt:now};
+        return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session,mode:session==="Dead zone"?"OFF":"LIVE",reason:"Symbol scan failed safely: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:STAGE_NAMES.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Scan could not complete for this symbol.",timeframe:""})),planReady:false,plan:null,journalAvailable:!stateReadError,journalError:stateReadError||null,journalEntries:journal.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100),journalCount:journal.length,generatedAt:now};
       }
     }));
     results.push(...batch);
