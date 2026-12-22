@@ -796,6 +796,23 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
+      if(journalRecord&&journalRecord.status==="OPEN"){
+        // Normalize an already-open legacy trade to the same 30/60/100 milestone ladder.
+        // Its final TP3 price remains the previously saved final target; only intermediate milestones are recalculated.
+        const migratedTargets=makeTargets(journalRecord.plan);
+        if(migratedTargets.length===3){
+          journalRecord.plan={...journalRecord.plan,takeProfit:migratedTargets[2].price,targets:migratedTargets};
+          const observedPrice=Number(journalRecord.currentPrice??result.tradeMonitor?.currentPrice??result.lastPrice);
+          if(Number.isFinite(observedPrice)){
+            const sign=journalRecord.direction==="BUY"?1:-1,entry=Number(journalRecord.plan.entry);
+            const hits=new Set(Array.isArray(journalRecord.targetHits)?journalRecord.targetHits:[]);
+            migratedTargets.forEach((t,i)=>{if(sign>0?observedPrice>=t.price:observedPrice<=t.price)hits.add(i+1)});
+            journalRecord.targetHits=[...hits].sort((a,b)=>a-b);
+          }
+          result.plan=journalRecord.plan;
+          if(result.setup)result.setup.plan=journalRecord.plan;
+        }
+      }
       if(journalRecord&&journalRecord.status==="OPEN"&&result.tradeMonitor){
         journalRecord.currentPrice=result.tradeMonitor.currentPrice;
         journalRecord.liveStatus=result.tradeMonitor.status;
