@@ -793,6 +793,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         const savedPlan={...journalPlan,takeProfit:finalTarget,targets:targetLevels};
         result.plan=savedPlan;
         if(result.setup)result.setup.plan=savedPlan;
+        if(setups[journalId])setups[journalId].plan=savedPlan;
         journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
