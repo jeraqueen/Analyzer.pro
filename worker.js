@@ -404,15 +404,19 @@ async function handleChat(request, env) {
     let chart=null;
     if(payload.includeChart===true&&marketContext?.ok){
       const oneMinute=marketContext.timeframes.find(x=>x.interval==="1m");
-      const rawPool=suppliedSnapshot?.pool&&typeof suppliedSnapshot.pool==="object"?suppliedSnapshot.pool:null;
-      const setup=suppliedSnapshot?.setup&&typeof suppliedSnapshot.setup==="object"?suppliedSnapshot.setup:{};
-      const poolPrice=Number(rawPool?.price??setup.poolPrice);
-      const activeLiquidity=Number.isFinite(poolPrice)&&poolPrice>0?{label:String(rawPool?.label||setup.poolLabel||"Selected liquidity").slice(0,80),side:String(rawPool?.side||(String(setup.direction||"").toUpperCase()==="BUY"?"LOW":String(setup.direction||"").toUpperCase()==="SELL"?"HIGH":"")).slice(0,12),price:poolPrice,zoneLow:Number.isFinite(Number(rawPool?.zoneLow))?Number(rawPool.zoneLow):null,zoneHigh:Number.isFinite(Number(rawPool?.zoneHigh))?Number(rawPool.zoneHigh):null}:null;
-      const rawLevels=Array.isArray(suppliedSnapshot?.liquidityLevels)?suppliedSnapshot.liquidityLevels:[];
-      const currentPrice=Number(oneMinute?.bars?.at(-1)?.close);
-      const referenceLevels=["HIGH","LOW"].flatMap(side=>rawLevels.filter(x=>String(x.side||"").toUpperCase()===side&&Number.isFinite(Number(x.price))).sort((a,b)=>Math.abs(Number(a.price)-currentPrice)-Math.abs(Number(b.price)-currentPrice)).slice(0,4).map(x=>({label:String(x.label||side+" liquidity").slice(0,60),side,price:Number(x.price)})));
-      if(activeLiquidity&&!referenceLevels.some(x=>x.side===activeLiquidity.side&&Math.abs(x.price-activeLiquidity.price)<1e-9))referenceLevels.unshift({label:activeLiquidity.label,side:activeLiquidity.side,price:activeLiquidity.price,active:true});
-      const minRR=1.5;
+      const rawLevelsInput=Array.isArray(suppliedSnapshot?.liquidityLevels)?suppliedSnapshot.liquidityLevels:[];
+       const allowedLiquidityLabel=/^(Previous day (high|low) · PD[HL]|Equal (highs|lows) · (H1|M15|M5|M1) EQ[HL]|Session (high|low) · (Asian|London|New York))$/i;
+       const rawLevels=rawLevelsInput.filter(x=>x&&allowedLiquidityLabel.test(String(x.label||""))&&["HIGH","LOW"].includes(String(x.side||"").toUpperCase())&&Number.isFinite(Number(x.price))&&Number(x.price)>0)
+         .filter((x,i,a)=>a.findIndex(y=>String(y.side).toUpperCase()===String(x.side).toUpperCase()&&Math.abs(Number(y.price)-Number(x.price))<1e-9)===i).slice(0,6);
+       const rawPool=suppliedSnapshot?.pool&&typeof suppliedSnapshot.pool==="object"?suppliedSnapshot.pool:null;
+       const setup=suppliedSnapshot?.setup&&typeof suppliedSnapshot.setup==="object"?suppliedSnapshot.setup:{};
+       const poolPrice=Number(rawPool?.price??setup.poolPrice);
+       const poolSide=String(rawPool?.side||(String(setup.direction||"").toUpperCase()==="BUY"?"LOW":String(setup.direction||"").toUpperCase()==="SELL"?"HIGH":"")).toUpperCase();
+       const matchedActivePool=rawLevels.find(x=>String(x.side).toUpperCase()===poolSide&&Math.abs(Number(x.price)-poolPrice)<=Math.max(Math.abs(poolPrice)*1e-8,1e-9));
+       const activeLiquidity=matchedActivePool?{label:String(matchedActivePool.label).slice(0,80),side:String(matchedActivePool.side),price:Number(matchedActivePool.price),zoneLow:Number.isFinite(Number(rawPool?.zoneLow))?Number(rawPool.zoneLow):null,zoneHigh:Number.isFinite(Number(rawPool?.zoneHigh))?Number(rawPool.zoneHigh):null}:null;
+       const currentPrice=Number(oneMinute?.bars?.at(-1)?.close);
+       const referenceLevels=rawLevels.map(x=>({label:String(x.label).slice(0,60),side:String(x.side).toUpperCase(),price:Number(x.price)}));
+       const minRR=1.5;
       const rawPlan=suppliedSnapshot?.planReady===true&&suppliedSnapshot?.plan&&typeof suppliedSnapshot.plan==="object"?suppliedSnapshot.plan:null;
       const cleanPlan=(()=>{
         if(!rawPlan||!["BUY","SELL"].includes(String(rawPlan.direction||"").toUpperCase())||![rawPlan.entry,rawPlan.stopLoss,rawPlan.takeProfit].every(x=>Number.isFinite(Number(x))))return null;
