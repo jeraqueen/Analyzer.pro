@@ -699,7 +699,14 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }catch(e){stateReadError=String(e?.message||e)}
       }
       if(!stub&&!stateReadError)stateReadError="Durable Object namespace unavailable";
-      if(stateReadError)throw Error("Persistent scanner/journal state read failed: "+stateReadError);
+      // Storage quotas can be exhausted independently of market-data feeds.
+      // Keep candle analysis running in a clearly non-persistent fallback mode;
+      // never fabricate or overwrite journal history while state cannot be read.
+      const stateCanPersist=!stateReadError;
+      if(stateReadError){
+        state={modes:{...DEFAULT_MODES},setups:{},journal:[]};
+        journal=[];
+      }
       const setups=state.setups||{};
       journal=Array.isArray(state.journal)?state.journal:[];
       // Recover terminal history from the durable setup archive if an older
@@ -931,14 +938,18 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       result.history=result.setupId?(setups[result.setupId]?.history||[]):[];
       result.journalCount=journal.length;
       if(Object.keys(errors).length){result.providerErrors=errors;if(result.status==="FEED DELAYED")result.reason=(result.reason||"Feed delayed")+". Provider details: "+Object.entries(errors).map(([tf,msg])=>tf+" "+String(msg).slice(0,110)).join(" | ");}
-      if(stub){
+      if(stub&&stateCanPersist){
         try{
           const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
           if(!saved.ok)throw Error("Durable Object write returned HTTP "+saved.status);
           const confirmation=await saved.json().catch(()=>null);
           if(!confirmation||confirmation.ok!==true)throw Error("Durable Object did not confirm journal persistence");
         }catch(e){result.statePersistenceError=String(e?.message||e)}
-      }else{result.statePersistenceError="Durable Object storage unavailable; live scan ran without persisted history."}
+      }else{
+        result.statePersistenceError=stateReadError
+          ? "Persistent journal temporarily unavailable because the Durable Objects free-tier row quota is exhausted. Market analysis is running without saving state; existing history is untouched."
+          : "Durable Object storage unavailable; live scan ran without persisted history.";
+      }
       return result;
       }catch(error){
         const message=String(error?.message||error||"Unknown scanner error").slice(0,500);
