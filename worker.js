@@ -150,12 +150,15 @@ function refreshSignals(showLoading=true,force=false){
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
   // Rank only live post-sweep opportunities. Stage 3 must be confirmed;
   // Stage 5 must not be expired. Earlier mapping continues in the background.
-  const isPostSweepCandidate=x=>!!x.stages?.[2]?.confirmed
-    &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.stages?.[4]?.status||"").toUpperCase())
-    &&!x.entryWindowExpired
-    &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase());
+  const hasOpenJournalTrade=x=>Array.isArray(x?.journalEntries)&&x.journalEntries.some(t=>t?.status==="OPEN");
+  const isPostSweepCandidate=x=>hasOpenJournalTrade(x)
+    ||(!!x.stages?.[2]?.confirmed
+      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.stages?.[4]?.status||"").toUpperCase())
+      &&!x.entryWindowExpired
+      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase()));
   const ranked=valid.filter(isPostSweepCandidate)
-    .sort((a,b)=>Number(!!b.planReady)-Number(!!a.planReady)
+    .sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
+      ||Number(!!b.planReady)-Number(!!a.planReady)
       ||Number(b.progress||0)-Number(a.progress||0)
       ||Number(b.completedStages||0)-Number(a.completedStages||0)
       ||Number(b.stages?.[Math.min(Number(b.completedStages)||0,5)]?.progress||0)-Number(a.stages?.[Math.min(Number(a.completedStages)||0,5)]?.progress||0));
