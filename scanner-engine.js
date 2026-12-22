@@ -323,7 +323,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const formationOk = chosen.proximity >= 0.85 || !!sweep || !!prior.lockedStages?.[1]?.confirmed;
   stages[1] = prior.lockedStages?.[1]?.confirmed
     ? { ...prior.lockedStages[1] }
-    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + " verified liquidity pools mapped · " + (sweep ? "historical approach and sweep detected" : "distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "%"), "H1/M15");
+    : stage(STAGE_NAMES[1], Math.max(0.01,formationProgress), formationOk, chosen.label + " · " + Number(chosen.price.toPrecision(8)) + " · " + pools.length + "/6 approved liquidity levels verified (PDH/PDL, EQH/EQL, session high/low only) · " + (sweep ? "historical approach and sweep detected" : "distance " + Number(chosen.distance.toPrecision(6)) + " · approach range 5 ATR · live progress " + round2(chosen.proximity) + "%"), "H1/M15");
   if (prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
