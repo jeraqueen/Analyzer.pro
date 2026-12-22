@@ -340,6 +340,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       const retrace = direction === "BUY" ? (confirmedShift.candle.close - price) / leg : (price - confirmedShift.candle.close) / leg;
       const inside = price >= selectedZone.low && price <= selectedZone.high;
       const depthValid = retrace >= 0.05 && retrace <= 0.85;
+      // Track actual impulse retracement, not distance-to-zone alone. Negative depth means the pullback has not started yet; zero is honest and can rise/fall with price.
       retracement = clamp(retrace / 0.85);
       entryZone = { low: selectedZone.low, high: selectedZone.high, source: selectedZone.source };
       const reached = inside && depthValid;
@@ -358,7 +359,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
         ? { ...stage(STAGE_NAMES[4], 0, false, "ENTRY WINDOW PASSED · this setup is closed. Do not enter late; the scanner is excluding this swept pool and selecting fresh liquidity.", "M5"), status: "EXPIRED" }
         : prior.lockedStages?.[4]?.confirmed
           ? { ...prior.lockedStages[4] }
-          : stage(STAGE_NAMES[4], reached ? 1 : Math.max(0.01, Math.min(0.9999, inside ? 0.95 : 1 - distanceToZone(selectedZone) / Math.max(atr5 * 2, 1e-9))), reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : "Tracking " + selectedZone.source + " · retracement depth " + (retrace * 100).toFixed(2) + "% · waiting for price to enter the zone (5–85% impulse retracement).", "M5");
+          : stage(STAGE_NAMES[4], reached ? 1 : retracement, reached, reached ? "Price reached the " + selectedZone.source + " retracement zone · depth " + (retrace * 100).toFixed(2) + "%." : retrace <= 0 ? "Retracement not started · price is still extending in the displacement direction. Progress will rise on a pullback toward the zone and fall if price moves away." : "Tracking " + selectedZone.source + " · impulse retracement " + (retrace * 100).toFixed(2) + "% · live depth progress " + (retracement * 100).toFixed(2) + "% · valid touch range 5–85%.", "M5");
       const invalid = direction === "BUY" ? m5.at(-1).close < entryZone.low : m5.at(-1).close > entryZone.high;
       if (invalid) stages[4] = { ...stage(STAGE_NAMES[4], 0, false, "INVALIDATED · price closed through the complete entry zone.", "M5"), status: "INVALIDATED" };
     } else {
