@@ -212,15 +212,17 @@ function renderGeminiChart(target,chartData){
  const candleLows=bars.map(b=>Number(b.low)),candleHighs=bars.map(b=>Number(b.high));
  let lo=Math.min(...candleLows),hi=Math.max(...candleHighs),candleSpan=Math.max(hi-lo,Math.abs(hi)*0.0001,1);
  const visible=(v)=>Number.isFinite(Number(v))&&Number(v)>=lo-candleSpan*.35&&Number(v)<=hi+candleSpan*.35;
+ const nearMarket=(v,pct=.02)=>Number.isFinite(Number(v))&&medianClose>0&&Math.abs(Number(v)-medianClose)<=medianClose*pct;
  const overlayValues=[];
- if(activeLiquidity&&visible(activeLiquidity.price))overlayValues.push(Number(activeLiquidity.price),Number(activeLiquidity.zoneLow),Number(activeLiquidity.zoneHigh));
- if(chartData.sweep&&visible(chartData.sweep.level))overlayValues.push(Number(chartData.sweep.level),Number(chartData.sweep.extreme));
- if(chartData.targetLiquidity&&visible(chartData.targetLiquidity.price))overlayValues.push(Number(chartData.targetLiquidity.price));
- if(chartData.structure&&visible(chartData.structure.breakLevel))overlayValues.push(Number(chartData.structure.breakLevel),Number(chartData.structure.fvg?.low),Number(chartData.structure.fvg?.high));
- if(chartData.entryZone&&visible((Number(chartData.entryZone.low)+Number(chartData.entryZone.high))/2))overlayValues.push(Number(chartData.entryZone.low),Number(chartData.entryZone.high));
+ if(activeLiquidity&&nearMarket(activeLiquidity.price))overlayValues.push(Number(activeLiquidity.price),Number(activeLiquidity.zoneLow),Number(activeLiquidity.zoneHigh));
+ // Keep the actual swept liquidity visible even after price has expanded away from it.
+ if(chartData.sweep&&nearMarket(chartData.sweep.level))overlayValues.push(Number(chartData.sweep.level),Number(chartData.sweep.extreme));
+ if(chartData.targetLiquidity&&nearMarket(chartData.targetLiquidity.price))overlayValues.push(Number(chartData.targetLiquidity.price));
+ if(chartData.structure&&nearMarket(chartData.structure.breakLevel))overlayValues.push(Number(chartData.structure.breakLevel),Number(chartData.structure.fvg?.low),Number(chartData.structure.fvg?.high));
+ if(chartData.entryZone&&nearMarket((Number(chartData.entryZone.low)+Number(chartData.entryZone.high))/2,.02))overlayValues.push(Number(chartData.entryZone.low),Number(chartData.entryZone.high));
  const levels=plan||preview;
- if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>visible(v)))overlayValues.push(Number(levels.entry),Number(levels.stopLoss),Number(levels.takeProfit));
- references.filter(x=>visible(x.price)).slice(0,12).forEach(x=>overlayValues.push(Number(x.price)));
+ if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>nearMarket(v)))overlayValues.push(Number(levels.entry),Number(levels.stopLoss),Number(levels.takeProfit));
+ references.filter(x=>nearMarket(x.price,.01)).sort((a,b)=>Math.abs(Number(a.price)-medianClose)-Math.abs(Number(b.price)-medianClose)).slice(0,12).forEach(x=>overlayValues.push(Number(x.price)));
  const finiteValues=candleLows.concat(candleHighs,overlayValues).filter(Number.isFinite);
  if(!finiteValues.length)return;lo=Math.min(...finiteValues);hi=Math.max(...finiteValues);
  if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
