@@ -279,10 +279,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   };
   const focusedLevels=flattenMainLiquidityPools(mainLiquidityPools).filter(x=>Number.isFinite(Number(x.price))).map(x=>({label:x.label,side:x.side,price:Number(x.price)}));
   const pools=allPools.filter(p=>profile.poolSources.some(source=>sourcePatterns[source]?.test(p.label)) && focusedLevels.some(x=>x.label===p.label&&x.side===p.side&&Math.abs(x.price-p.price)<1e-9));
-  const asianHigh = pools.find(p => p.label === "Asian range high" || p.label === "Developing Asian high");
-  const asianLow = pools.find(p => p.label === "Asian range low" || p.label === "Developing Asian low");
-  const rangeBars = session === "Asian" ? [] : m15.slice(-20);
-  const rangeWidth = session === "Asian" ? (asianHigh && asianLow ? asianHigh.price-asianLow.price : 0) : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
+  const mappedSessionHigh = pools.find(p => /^Session high · /i.test(p.label));
+  const mappedSessionLow = pools.find(p => /^Session low · /i.test(p.label));
+  const rangeBars = m15.slice(-20);
+  const mappedSessionWidth = mappedSessionHigh && mappedSessionLow ? mappedSessionHigh.price-mappedSessionLow.price : 0;
+  const rangeWidth = mappedSessionWidth > 0 ? mappedSessionWidth : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
   const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
