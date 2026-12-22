@@ -224,11 +224,12 @@ function renderGeminiChart(target,chartData){
  const levels=plan||preview;
  if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>v!==null&&v!==undefined&&nearMarket(v)))addNearby(levels.entry,levels.stopLoss,levels.takeProfit);
  references.filter(x=>x.price!==null&&x.price!==undefined&&nearMarket(x.price,.01)).sort((a,b)=>Math.abs(Number(a.price)-medianClose)-Math.abs(Number(b.price)-medianClose)).slice(0,12).forEach(x=>addNearby(x.price));
- const finiteValues=candleLows.concat(candleHighs,overlayValues).filter(Number.isFinite);
+ // Scale to candle history only: distant liquidity/TP overlays must not flatten price action.
+ const finiteValues=candleLows.concat(candleHighs).filter(Number.isFinite);
  if(!finiteValues.length)return;lo=Math.min(...finiteValues);hi=Math.max(...finiteValues);
  if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
- const pad=(hi-lo)*.12;lo-=pad;hi+=pad;
- const W=960,H=470,L=54,R=900,T=62,B=382,plotH=B-T,step=(R-L)*.68/bars.length,candleW=Math.max(5,Math.min(11,step*.58));
+ const candleRange=hi-lo,pad=Math.max(candleRange*.12,Math.abs((hi+lo)/2)*.000015,1);lo-=pad;hi+=pad;
+ const W=960,H=470,L=54,R=900,T=62,B=382,plotH=B-T,step=(R-L)*.88/bars.length,candleW=Math.max(3,Math.min(9,step*.72));
  const y=v=>T+(hi-Number(v))/(hi-lo)*plotH;
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const precisionValues=bars.flatMap(b=>[b.open,b.high,b.low,b.close]).concat((plan||preview)?[(plan||preview).entry,(plan||preview).stopLoss,(plan||preview).takeProfit]:[]).map(v=>String(v??"").split(".")[1]?.length||0);
@@ -253,7 +254,7 @@ function renderGeminiChart(target,chartData){
  if(chartData.sweep&&Number.isFinite(Number(chartData.sweep.level))){const yy=y(chartData.sweep.level);if(yy>=T&&yy<=B){svg+='<line x1="'+L+'" y1="'+yy+'" x2="'+R+'" y2="'+yy+'" stroke="#f3d36b" stroke-width="2.5" stroke-dasharray="8 4"/><path d="M '+(R-238)+' '+(yy-5)+' l 5 5 -5 5 -5 -5 z" fill="#f3d36b" stroke="#080808" stroke-width="1"/><rect x="'+(R-226)+'" y="'+(yy>=B-32?yy-29:yy+8)+'" width="218" height="19" rx="5" fill="#29210a" stroke="#f3d36b"/><text x="'+(R-219)+'" y="'+(yy>=B-32?yy-16:yy+21)+'" fill="#f3d36b" font-size="11" font-weight="bold">SWEEP CONFIRMED · '+esc(price(chartData.sweep.level))+'</text>'}}
  bars.forEach((c,i)=>{const x=L+(i+.5)*step,o=y(c.open),cl=y(c.close),h=y(c.high),l=y(c.low),up=Number(c.close)>=Number(c.open),color=up?'#56d58b':'#ff5966';svg+='<line x1="'+x+'" y1="'+h+'" x2="'+x+'" y2="'+l+'" stroke="'+color+'" stroke-width="1.5"/><rect x="'+(x-candleW/2)+'" y="'+Math.min(o,cl)+'" width="'+candleW+'" height="'+Math.max(1.5,Math.abs(cl-o))+'" fill="'+color+'" stroke="'+color+'" stroke-width="1"/>'});
  const last=bars.at(-1),direction=(plan||preview)?((plan||preview).direction==='BUY'?'LONG':'SHORT'):'WAIT';
- const chartEnd=L+(R-L)*.68,stageFlags=Array.isArray(chartData.stages)?chartData.stages:[],confirmed=i=>!!stageFlags[i]?.confirmed;
+ const chartEnd=L+(R-L)*.88,stageFlags=Array.isArray(chartData.stages)?chartData.stages:[],confirmed=i=>!!stageFlags[i]?.confirmed;
  const pathPlan=plan||preview,side=String(activeLiquidity?.side||"").toUpperCase(),buy=pathPlan?pathPlan.direction==="BUY":side==="LOW",recent=bars.slice(-24),recentHigh=Math.max(...recent.map(b=>Number(b.high))),recentLow=Math.min(...recent.map(b=>Number(b.low))),range=Math.max(recentHigh-recentLow,(hi-lo)*.08);
  const pts=[[chartEnd+2,Number(last.close)]],labels=["NOW"],add=(label,value)=>{if(Number.isFinite(Number(value))&&Number(value)>0){pts.push([chartEnd+pts.length*16,Number(value)]);labels.push(label)}};
  const sweepDone=confirmed(2)||!!chartData.sweep,structureDone=confirmed(3)||!!chartData.structure,retracementDone=confirmed(4),entryDone=confirmed(5)||!!plan;
