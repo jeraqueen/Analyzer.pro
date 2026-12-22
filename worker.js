@@ -214,15 +214,16 @@ function renderGeminiChart(target,chartData){
  const visible=(v)=>Number.isFinite(Number(v))&&Number(v)>=lo-candleSpan*.35&&Number(v)<=hi+candleSpan*.35;
  const nearMarket=(v,pct=.02)=>Number.isFinite(Number(v))&&medianClose>0&&Math.abs(Number(v)-medianClose)<=medianClose*pct;
  const overlayValues=[];
- if(activeLiquidity&&nearMarket(activeLiquidity.price))overlayValues.push(Number(activeLiquidity.price),Number(activeLiquidity.zoneLow),Number(activeLiquidity.zoneHigh));
- // Keep the actual swept liquidity visible even after price has expanded away from it.
- if(chartData.sweep&&nearMarket(chartData.sweep.level))overlayValues.push(Number(chartData.sweep.level),Number(chartData.sweep.extreme));
- if(chartData.targetLiquidity&&nearMarket(chartData.targetLiquidity.price))overlayValues.push(Number(chartData.targetLiquidity.price));
- if(chartData.structure&&nearMarket(chartData.structure.breakLevel))overlayValues.push(Number(chartData.structure.breakLevel),Number(chartData.structure.fvg?.low),Number(chartData.structure.fvg?.high));
- if(chartData.entryZone&&nearMarket((Number(chartData.entryZone.low)+Number(chartData.entryZone.high))/2,.02))overlayValues.push(Number(chartData.entryZone.low),Number(chartData.entryZone.high));
+ const addNearby=(...values)=>values.forEach(v=>{if(v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0&&nearMarket(v,.02))overlayValues.push(Number(v))});
+ // Never coerce null/undefined liquidity bounds to zero: that was stretching the US30 axis below zero.
+ if(activeLiquidity&&nearMarket(activeLiquidity.price))addNearby(activeLiquidity.price,activeLiquidity.zoneLow,activeLiquidity.zoneHigh);
+ if(chartData.sweep&&nearMarket(chartData.sweep.level))addNearby(chartData.sweep.level,chartData.sweep.extreme);
+ if(chartData.targetLiquidity&&nearMarket(chartData.targetLiquidity.price))addNearby(chartData.targetLiquidity.price);
+ if(chartData.structure&&nearMarket(chartData.structure.breakLevel))addNearby(chartData.structure.breakLevel,chartData.structure.fvg?.low,chartData.structure.fvg?.high);
+ if(chartData.entryZone&&nearMarket((Number(chartData.entryZone.low)+Number(chartData.entryZone.high))/2,.02))addNearby(chartData.entryZone.low,chartData.entryZone.high);
  const levels=plan||preview;
- if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>nearMarket(v)))overlayValues.push(Number(levels.entry),Number(levels.stopLoss),Number(levels.takeProfit));
- references.filter(x=>nearMarket(x.price,.01)).sort((a,b)=>Math.abs(Number(a.price)-medianClose)-Math.abs(Number(b.price)-medianClose)).slice(0,12).forEach(x=>overlayValues.push(Number(x.price)));
+ if(levels&&[levels.entry,levels.stopLoss,levels.takeProfit].every(v=>v!==null&&v!==undefined&&nearMarket(v)))addNearby(levels.entry,levels.stopLoss,levels.takeProfit);
+ references.filter(x=>x.price!==null&&x.price!==undefined&&nearMarket(x.price,.01)).sort((a,b)=>Math.abs(Number(a.price)-medianClose)-Math.abs(Number(b.price)-medianClose)).slice(0,12).forEach(x=>addNearby(x.price));
  const finiteValues=candleLows.concat(candleHighs,overlayValues).filter(Number.isFinite);
  if(!finiteValues.length)return;lo=Math.min(...finiteValues);hi=Math.max(...finiteValues);
  if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
@@ -1004,7 +1005,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/ctrader/")) return handleCTrader(request, env);
-    if (request.method === "GET" && url.pathname === "/api/manifest.webmanifest") return new Response(JSON.stringify({name:"Analyzer Pro",short_name:"Analyzer Pro",id:"/api/home?appVersion=831",start_url:"/api/home?appVersion=831",scope:"/api/",display:"standalone",orientation:"portrait",background_color:"#08111d",theme_color:"#ff4b55",description:"Analyzer Pro market analysis terminal",icons:[{src:"/api/app-icon.svg",sizes:"192x192 512x512",type:"image/svg+xml",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json; charset=utf-8","Cache-Control":"no-store"}});
+    if (request.method === "GET" && url.pathname === "/api/manifest.webmanifest") return new Response(JSON.stringify({name:"Analyzer Pro",short_name:"Analyzer Pro",id:"/api/home?appVersion=832",start_url:"/api/home?appVersion=832",scope:"/api/",display:"standalone",orientation:"portrait",background_color:"#08111d",theme_color:"#ff4b55",description:"Analyzer Pro market analysis terminal",icons:[{src:"/api/app-icon.svg",sizes:"192x192 512x512",type:"image/svg+xml",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json; charset=utf-8","Cache-Control":"no-store"}});
     if (request.method === "GET" && url.pathname === "/api/app-icon.svg") return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#08111d"/><rect x="34" y="34" width="444" height="444" rx="94" fill="#192638" stroke="#ff4b55" stroke-width="18"/><path d="M125 340 225 150l60 120 105-145" fill="none" stroke="#ff4b55" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/><circle cx="390" cy="125" r="30" fill="#ff4b55"/></svg>',{headers:{"Content-Type":"image/svg+xml","Cache-Control":"public, max-age=86400"}});
     if (request.method === "GET" && url.pathname === "/api/service-worker.js") return new Response('self.addEventListener("install",e=>{self.skipWaiting()});self.addEventListener("activate",e=>{e.waitUntil(self.clients.claim())});self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;const u=new URL(e.request.url);if(u.origin!==self.location.origin||u.pathname.startsWith("/api/"))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))})',{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","Service-Worker-Allowed":"/api/"}});
     if (url.pathname === "/api/home" && request.method === "GET") return new Response(APP_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -1019,7 +1020,7 @@ export default {
     if (url.pathname === "/api/analyze") return handleAnalyze(request, env);
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/execute-trade") return handleExecuteTrade(request, env);
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return Response.redirect(new URL("/api/home?appVersion=831", url.origin).toString(), 302);
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) return Response.redirect(new URL("/api/home?appVersion=832", url.origin).toString(), 302);
     if (env.ASSETS) {
       const assetResponse = await env.ASSETS.fetch(request);
       if (request.method === "GET" && (url.pathname === "/" || url.pathname.endsWith(".html"))) {
