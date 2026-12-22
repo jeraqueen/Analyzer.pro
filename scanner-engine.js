@@ -8,9 +8,9 @@ const STAGE_NAMES = [
 ];
 const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
-  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.48, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["previous NY high/low","previous London high/low","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing Asian internal high/low"] },
-  London: { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing London range"] },
-  "New York": { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["previous NY high/low","previous London high/low","completed Asian range","completed London range","PDH/PDL","PWH/PWL","EQH/EQL","swing points","developing New York range"] }
+  Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.48, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["PDH/PDL","EQH/EQL","session high/low"] },
+  London: { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["PDH/PDL","EQH/EQL","session high/low"] },
+  "New York": { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["PDH/PDL","EQH/EQL","session high/low"] }
 };
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
@@ -85,109 +85,78 @@ export function calculateProgress(stages) {
 }
 const utcSessionBars = (bars, day, start, end) => (bars || []).filter(x => utcDay(x.time) === day && new Date(x.time * 1000).getUTCHours() >= start && new Date(x.time * 1000).getUTCHours() < end);
 function makePools(d, price, now) {
-  const pools = [], add = (label, side, value, bars, quality, formedAtOverride) => {
-    if (Number.isFinite(value) && value > 0) pools.push({ label, side, price: value, quality, touches: 1, formedAt: Number.isFinite(formedAtOverride) ? formedAtOverride : (bars?.at(-1)?.time || now) });
+  const pools=[];
+  const add=(label,side,value,formedAt,quality=1)=>{
+    if(Number.isFinite(Number(value))&&Number(value)>0)
+      pools.push({label,side,price:Number(value),quality,touches:1,formedAt,distance:Math.abs(price-Number(value))});
   };
-  const m15 = d["15m"] || [], m5 = d["5m"] || [], daily = d["1d"] || [];
-  const day = utcDay(now), dayStart = Math.floor(Date.parse(day+"T00:00:00Z")/1000), priorDays = [...new Set(daily.filter(x => utcDay(x.time) < day).map(x => utcDay(x.time)))].sort();
-  if (priorDays.length) {
-    const prevDay=priorDays.at(-1),prev=daily.filter(x=>utcDay(x.time)===prevDay),intraday=m5.filter(x=>utcDay(x.time)===prevDay);
-    const highBar=intraday.length?intraday.reduce((a,b)=>b.high>a.high?b:a):prev[0];
-    const lowBar=intraday.length?intraday.reduce((a,b)=>b.low<a.low?b:a):prev[0];
-    add("Previous day high · PDH", "HIGH", highBar.high, [highBar], 1, dayStart);
-    add("Previous day low · PDL", "LOW", lowBar.low, [lowBar], 1, dayStart);
-  }
-  if (daily.length > 8) {
-    const prior = daily.filter(x => x.time < now - 6 * 86400);
-    if (prior.length) {
-      const weekBars=prior.slice(-7),weekHigh=weekBars.reduce((a,b)=>b.high>a.high?b:a),weekLow=weekBars.reduce((a,b)=>b.low<a.low?b:a);
-      add("Previous week high · PWH", "HIGH", weekHigh.high, [weekHigh], 1, weekHigh.time+86400);
-      add("Previous week low · PWL", "LOW", weekLow.low, [weekLow], 1, weekLow.time+86400);
+  const m5=d["5m"]||[],daily=d["1d"]||[],m15=d["15m"]||[];
+  const day=utcDay(now),dayStart=Math.floor(Date.parse(day+"T00:00:00Z")/1000);
+  const priorDays=[...new Set(daily.filter(x=>utcDay(x.time)<day).map(x=>utcDay(x.time)))].sort();
+  if(priorDays.length){
+    const prevDay=priorDays.at(-1),dailyBar=daily.filter(x=>utcDay(x.time)===prevDay);
+    const intraday=m5.filter(x=>utcDay(x.time)===prevDay);
+    const highBar=intraday.length?intraday.reduce((a,b)=>b.high>a.high?b:a):dailyBar[0];
+    const lowBar=intraday.length?intraday.reduce((a,b)=>b.low<a.low?b:a):dailyBar[0];
+    if(highBar&&lowBar){
+      add("Previous day high · PDH","HIGH",highBar.high,dayStart);
+      add("Previous day low · PDL","LOW",lowBar.low,dayStart);
     }
   }
-  const tokyo = zonedParts(now, "Asia/Tokyo"), tokyoDay = tokyo.day, tokyoHour = tokyo.hour;
-  const asian = zonedSessionBars(m5, "Asia/Tokyo", tokyoDay, 9, 16);
-  if (tokyoHour >= 16 && asian.length >= 3) {
-    const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
-    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95, highBar.time+300);
-    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95, lowBar.time+300);
-  } else if (tokyoHour >= 11 && tokyoHour < 16 && asian.length >= 3) {
-    const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
-    add("Developing Asian high", "HIGH", highBar.high, [highBar], 0.75, highBar.time+300);
-    add("Developing Asian low", "LOW", lowBar.low, [lowBar], 0.75, lowBar.time+300);
-  }
-  for (const session of [
-    {name:"Previous London",zone:"Europe/London"},
-    {name:"Previous New York",zone:"America/New_York"}
-  ]) {
-    const today=zonedParts(now,session.zone).day;
-    const priorDays=[...new Set(m5.map(x=>zonedParts(x.time,session.zone).day))].filter(x=>x<today).sort();
-    const priorDay=priorDays.at(-1);
-    if(priorDay){
-      const bars=zonedSessionBars(m5,session.zone,priorDay,8,11);
-      if(bars.length>=2){
-        const highBar=bars.reduce((a,b)=>b.high>a.high?b:a),lowBar=bars.reduce((a,b)=>b.low<a.low?b:a);
-        add(session.name+" high","HIGH",highBar.high,[highBar],0.95,bars.at(-1).time+300);
-        add(session.name+" low","LOW",lowBar.low,[lowBar],0.95,bars.at(-1).time+300);
+  // One equal-high and one equal-low pool only: H1 first, then M15/M5/M1 fallback.
+  const pickEqual=side=>{
+    for(const tf of ["1h","15m","5m","1m"]){
+      const source=d[tf]||[],recent=source.slice(tf==="1m"?-180:-120);
+      if(recent.length<7)continue;
+      const atr=atrOf(recent),tol=Math.max(atr*0.12,Math.abs(price||1)*0.00002),pivots=[];
+      for(let i=2;i<recent.length-2;i++){
+        const c=recent[i],v=side==="HIGH"?c.high:c.low;
+        const pivot=side==="HIGH"
+          ?v>recent[i-1].high&&v>recent[i-2].high&&v>=recent[i+1].high&&v>=recent[i+2].high
+          :v<recent[i-1].low&&v<recent[i-2].low&&v<=recent[i+1].low&&v<=recent[i+2].low;
+        if(pivot)pivots.push({price:v,time:c.time});
       }
+      const groups=[];
+      for(const p of pivots){
+        let g=groups.find(x=>Math.abs(x.price-p.price)<=tol);
+        if(!g)groups.push(g={prices:[],times:[]});
+        g.prices.push(p.price);g.times.push(p.time);
+      }
+      const valid=groups.filter(g=>g.times.length>=2).map(g=>({
+        price:g.prices.reduce((a,b)=>a+b,0)/g.prices.length,
+        formedAt:Math.max(...g.times)+(tf==="1h"?3600:tf==="15m"?900:tf==="5m"?300:60),
+        touches:g.times.length
+      })).filter(g=>g.formedAt<=now).sort((a,b)=>Math.abs(a.price-price)-Math.abs(b.price-price));
+      if(valid.length)return {...valid[0],timeframe:tf.toUpperCase()};
+    }
+    return null;
+  };
+  const eqh=pickEqual("HIGH"),eql=pickEqual("LOW");
+  if(eqh)add("Equal highs · "+eqh.timeframe+" EQH","HIGH",eqh.price,eqh.formedAt,0.9);
+  if(eql)add("Equal lows · "+eql.timeframe+" EQL","LOW",eql.price,eql.formedAt,0.9);
+
+  // Choose only one latest session range (Asia, London or New York).
+  const sessions=[
+    {name:"Asian",zone:"Asia/Tokyo",start:9,end:16},
+    {name:"London",zone:"Europe/London",start:8,end:11},
+    {name:"New York",zone:"America/New_York",start:8,end:11}
+  ];
+  const candidates=[];
+  for(const session of sessions){
+    const days=[...new Set(m5.map(x=>zonedParts(x.time,session.zone).day))].sort().slice(-4);
+    for(const sessionDay of days){
+      const bars=zonedSessionBars(m5,session.zone,sessionDay,session.start,session.end);
+      if(bars.length<2)continue;
+      candidates.push({name:session.name,high:Math.max(...bars.map(x=>x.high)),low:Math.min(...bars.map(x=>x.low)),formedAt:bars.at(-1).time+300});
     }
   }
-  const london=zonedParts(now,"Europe/London");
-  const londonToday=zonedSessionBars(m5,"Europe/London",london.day,8,Math.min(11,london.hour+1));
-  if(london.hour>=8&&london.hour<11&&londonToday.length>=2){
-    add("Developing London high","HIGH",Math.max(...londonToday.map(x=>x.high)),londonToday,0.85,londonToday.at(-1).time+300);
-    add("Developing London low","LOW",Math.min(...londonToday.map(x=>x.low)),londonToday,0.85,londonToday.at(-1).time+300);
+  const selected=candidates.sort((a,b)=>b.formedAt-a.formedAt)[0];
+  if(selected){
+    add("Session high · "+selected.name,"HIGH",selected.high,selected.formedAt,0.95);
+    add("Session low · "+selected.name,"LOW",selected.low,selected.formedAt,0.95);
   }
-  if(london.hour>=11){
-    const completedLondon=zonedSessionBars(m5,"Europe/London",london.day,8,11);
-    if(completedLondon.length>=2){
-      add("Completed London high","HIGH",Math.max(...completedLondon.map(x=>x.high)),completedLondon,0.95,completedLondon.at(-1).time+300);
-      add("Completed London low","LOW",Math.min(...completedLondon.map(x=>x.low)),completedLondon,0.95,completedLondon.at(-1).time+300);
-    }
-  }
-  const ny=zonedParts(now,"America/New_York");
-  const developingNY=zonedSessionBars(m5,"America/New_York",ny.day,8,Math.min(11,ny.hour+1));
-  if(ny.hour>=8&&ny.hour<11&&developingNY.length>=2){
-    add("Developing New York high","HIGH",Math.max(...developingNY.map(x=>x.high)),developingNY,0.85,developingNY.at(-1).time+300);
-    add("Developing New York low","LOW",Math.min(...developingNY.map(x=>x.low)),developingNY,0.85,developingNY.at(-1).time+300);
-  }
-  // Build structural swing and equal-high/low pools independently on M1, M5 and M15.
-  // M15 remains context; M1/M5 provide the nearer liquidity used by the scalp scanner.
-  for (const tf of ["1m","5m","15m","1h"]) {
-    const source = d[tf] || [], recent = source.slice(tf==="1m"?-180:-120);
-    if (recent.length < 5) continue;
-    const atr = atrOf(recent);
-    const tolerance = Math.max(atr * (tf==="1m"?0.10:0.12), Math.abs(price || 1) * 0.00002);
-    for (const side of ["HIGH","LOW"]) {
-      const pivots = [];
-      for (let i = 2; i < recent.length - 2; i++) {
-        const c = recent[i], extreme = side === "HIGH" ? c.high : c.low;
-        const isPivot = side === "HIGH"
-          ? extreme > recent[i - 1].high && extreme > recent[i - 2].high && extreme >= recent[i + 1].high && extreme >= recent[i + 2].high
-          : extreme < recent[i - 1].low && extreme < recent[i - 2].low && extreme <= recent[i + 1].low && extreme <= recent[i + 2].low;
-        if (isPivot) pivots.push({ price: extreme, time: c.time });
-      }
-      const groups = [];
-      for (const p of pivots) {
-        let g = groups.find(x => Math.abs(x.price - p.price) <= tolerance);
-        if (!g) groups.push(g = { price: p.price, times: [] });
-        g.times.push(p.time);
-      }
-      const tfLabel = tf.toUpperCase();
-      for (const g of groups.filter(x => x.times.length >= 2)) {
-        pools.push({ label: side === "HIGH" ? "Equal highs · " + tfLabel + " EQH" : "Equal lows · " + tfLabel + " EQL", side, price: avg(g.times, () => g.price), quality: 0.9, touches: g.times.length, formedAt: Math.max(...g.times) + (tf==="1m"?60:tf==="5m"?300:tf==="15m"?900:3600), timeframe:tf.toUpperCase() });
-      }
-      // Keep only the latest meaningful confirmed pivots per side/timeframe.
-      for (const p of pivots.slice(-8)) {
-        add(tfLabel + " swing " + side.toLowerCase(), side, p.price, [p], tf==="1m"?0.62:tf==="5m"?0.68:tf==="15m"?0.72:0.78, p.time + (tf==="1m"?120:tf==="5m"?600:tf==="15m"?1800:7200));
-      }
-    }
-  }
-  // Use a function-wide tolerance for final deduplication and zone sizing.
-  // The per-timeframe tolerance above is intentionally block-scoped to each TF.
-  const tolerance = Math.max(atrOf(m15.slice(-100)) * 0.12, Math.abs(price || 1) * 0.00002);
-  return pools.filter((x, i, a) => a.findIndex(y => y.label === x.label && Math.abs(y.price - x.price) < tolerance * 0.2) === i)
-    .map(x => ({ ...x, distance: Math.abs(price - x.price), zoneLow: x.price - tolerance * 0.35, zoneHigh: x.price + tolerance * 0.35 }));
+  const tolerance=Math.max(atrOf(m15.slice(-100))*0.12,Math.abs(price||1)*0.00002);
+  return pools.map(x=>({...x,zoneLow:x.price-tolerance*0.35,zoneHigh:x.price+tolerance*0.35}));
 }
 function buildMainLiquidityPools(pools, price) {
   const nearest = (items, side) => items.filter(x => x.side === side && Number.isFinite(Number(x.price)))
@@ -303,17 +272,9 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds), mainLiquidityPools = buildMainLiquidityPools(allPools, price);
   if (!contextOk) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: contextReason + " · liquidity mapping continues; trade stages require aligned H4/D1 bias.", stages, progress: 0, completedStages: 0, lastPrice: price, lastCandleTime: latest?.time ? new Date(latest.time*1000).toISOString() : null, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), setupId: stored?.activeSetup?.id || stored?.activeSetupId || null };
   const sourcePatterns={
-    "previous NY high/low":/Previous New York/,
-    "previous London high/low":/Previous London/,
-    "PDH/PDL":/Previous day/,
-    "developing Asian internal high/low":/Developing Asian/,
-    "completed Asian range":/Asian range/,
-    "completed London range":/Completed London/,
-    "PWH/PWL":/Previous week/,
-    "EQH/EQL":/Equal highs|Equal lows/,
-    "swing points":/(?:M1|M5|M15|H1) swing/,
-    "developing London range":/Developing London/,
-    "developing New York range":/Developing New York/
+    "PDH/PDL":/Previous day (high|low)/i,
+    "EQH/EQL":/Equal highs|Equal lows/i,
+    "session high/low":/Session (high|low)/i
   };
   const focusedLevels=flattenMainLiquidityPools(mainLiquidityPools).filter(x=>Number.isFinite(Number(x.price))).map(x=>({label:x.label,side:x.side,price:Number(x.price)}));
   const pools=allPools.filter(p=>profile.poolSources.some(source=>sourcePatterns[source]?.test(p.label)) && focusedLevels.some(x=>x.label===p.label&&x.side===p.side&&Math.abs(x.price-p.price)<1e-9));
@@ -324,9 +285,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const rangeQualityOk = !(rangeWidth > 0 && atr15 > 0 && rangeWidth < atr15 * profile.minRangeATR);
   if (!pools.length || !atr5) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No verified liquidity pools or ATR yet.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools) };
   const side = direction === "BUY" ? "LOW" : "HIGH";
-  const prior = stored?.activeSetup || {};
-  const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
   const eligible = pools.filter(p => p.side === side);
+  const storedPrior = stored?.activeSetup || {};
+  const storedPoolMatch = eligible.find(p => p.label === storedPrior.poolLabel && Math.abs(p.price-Number(storedPrior.poolPrice)) <= Math.max(Math.abs(Number(storedPrior.poolPrice)||1)*1e-8,1e-9));
+  const prior = storedPoolMatch && storedPrior.direction === direction && storedPrior.session === session ? storedPrior : {};
+  const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
   const rankedBase = eligible.filter(p => !expiredSetups.some(x => {
     const tolerance = Math.max(atr5 * 0.5, Math.abs(Number(x.poolPrice) || 1) * 0.00005);
     const samePool = x.poolLabel === p.label && Math.abs(Number(x.poolPrice) - p.price) <= tolerance;
@@ -339,9 +302,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   }).sort((a,b)=>a.distance-b.distance||b.baseScore-a.baseScore);
   // Lock the first selected liquidity pool to this setup. A later, nearer pool
   // belongs to a new setup and must not move this setup's stage history backwards.
-  const lockedPool=prior.poolPrice>0&&prior.direction===direction&&prior.session===session
-    ? (eligible.find(p=>p.label===prior.poolLabel&&Math.abs(p.price-prior.poolPrice)<=Math.max(Math.abs(prior.poolPrice)*1e-8,1e-9))||{label:prior.poolLabel,side,price:prior.poolPrice,quality:prior.poolQuality||0.65,touches:prior.poolTouches||1,formedAt:prior.poolFormedAt||prior.createdAt||now,distance:Math.abs(price-prior.poolPrice),confidence:0.65})
-    : null;
+  const lockedPool=prior.poolPrice>0&&prior.direction===direction&&prior.session===session ? storedPoolMatch : null;
   const poolCandidate=lockedPool||rankedBase[0];
   const approachRadius=Math.max(atr5*5, Math.abs(price||1)*0.0002);
   const startDistance=approachRadius;
