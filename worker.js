@@ -219,9 +219,10 @@ function renderGeminiChart(target,chartData){
  const closes=rawBars.map(b=>Number(b.close)).sort((a,b)=>a-b),medianClose=closes.length?closes[Math.floor(closes.length/2)]:0;
  const bars=rawBars.filter(b=>medianClose>0&&Number(b.low)>=medianClose*.5&&Number(b.high)<=medianClose*1.5).slice(-90);
  if(!bars.length)return;
- const plan=chartData.plan&&chartData.plan.direction&&[chartData.plan.entry,chartData.plan.stopLoss,chartData.plan.takeProfit].every(v=>Number.isFinite(Number(v)))?chartData.plan:null;
- const activeLiquidity=chartData.activeLiquidity&&Number.isFinite(Number(chartData.activeLiquidity.price))?chartData.activeLiquidity:null;
- const preview=chartData.stageFourPreview&&[chartData.stageFourPreview.entry,chartData.stageFourPreview.stopLoss,chartData.stageFourPreview.takeProfit].every(v=>Number.isFinite(Number(v)))?chartData.stageFourPreview:null;
+ const validPrice=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0;
+ const plan=chartData.plan&&chartData.plan.direction&&[chartData.plan.entry,chartData.plan.stopLoss,chartData.plan.takeProfit].every(validPrice)?chartData.plan:null;
+ const activeLiquidity=chartData.activeLiquidity&&validPrice(chartData.activeLiquidity.price)?chartData.activeLiquidity:null;
+ const preview=chartData.stageFourPreview&&[chartData.stageFourPreview.entry,chartData.stageFourPreview.stopLoss,chartData.stageFourPreview.takeProfit].every(validPrice)?chartData.stageFourPreview:null;
  const references=Array.isArray(chartData.referenceLevels)?chartData.referenceLevels.filter(x=>Number.isFinite(Number(x.price))):[];
  const candleLows=bars.map(b=>Number(b.low)),candleHighs=bars.map(b=>Number(b.high));
  let lo=Math.min(...candleLows),hi=Math.max(...candleHighs),candleSpan=Math.max(hi-lo,Math.abs(hi)*0.0001,1);
@@ -240,7 +241,11 @@ function renderGeminiChart(target,chartData){
  references.filter(x=>x.price!==null&&x.price!==undefined&&nearMarket(x.price,.01)).sort((a,b)=>Math.abs(Number(a.price)-medianClose)-Math.abs(Number(b.price)-medianClose)).slice(0,12).forEach(x=>addNearby(x.price));
  // Scale to candle history only: distant liquidity/TP overlays must not flatten price action.
  const finiteValues=candleLows.concat(candleHighs).filter(Number.isFinite);
- if(!finiteValues.length)return;lo=Math.min(...finiteValues);hi=Math.max(...finiteValues);
+ if(!finiteValues.length)return;
+ // Include nearby, validated plan/liquidity levels in the visible scale. Keep distant pools
+ // out so a remote target cannot flatten the actual candle structure.
+ const chartScaleValues=finiteValues.concat(overlayValues.filter(v=>validPrice(v)&&nearMarket(v,.02)));
+ lo=Math.min(...chartScaleValues);hi=Math.max(...chartScaleValues);
  if(!(hi>lo)){const padBase=Math.max(Math.abs(lo)*0.0005,1);lo-=padBase;hi+=padBase}
  const candleRange=hi-lo,pad=Math.max(candleRange*.12,Math.abs((hi+lo)/2)*.000015,1);lo-=pad;hi+=pad;
  const W=960,H=470,L=54,R=900,T=62,B=382,plotH=B-T,step=(R-L)*.88/bars.length,candleW=Math.max(3,Math.min(9,step*.72));
@@ -252,7 +257,8 @@ function renderGeminiChart(target,chartData){
  let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Live '+esc(chartData.symbol)+' candlestick chart with liquidity levels and trade plan"><rect width="100%" height="100%" fill="#080808"/>';
  for(let i=0;i<=5;i++){const yy=T+i*plotH/5,p=hi-(hi-lo)*i/5;svg+='<line x1="'+L+'" y1="'+yy+'" x2="'+R+'" y2="'+yy+'" stroke="#292020" stroke-width="1"/><text x="954" y="'+(yy+4)+'" text-anchor="end" fill="#d8d0d1" font-size="12" font-weight="bold">'+esc(price(p))+'</text>'}
  const candidatePlan=plan||preview,minRR=Number(chartData.minRR)>0?Number(chartData.minRR):1.5;
- if(candidatePlan&&(!Array.isArray(candidatePlan.targets)||candidatePlan.targets.length<3)){
+ const validTargetLadder=Array.isArray(candidatePlan?.targets)&&candidatePlan.targets.length>=3&&candidatePlan.targets.slice(0,3).every(t=>validPrice(t?.price)&&Number.isFinite(Number(t?.riskReward)));
+ if(candidatePlan&&!validTargetLadder){
   const en=Number(candidatePlan.entry),fin=Number(candidatePlan.takeProfit),sl=Number(candidatePlan.stopLoss),risk=Math.abs(en-sl),reward=Math.abs(fin-en),rr=risk>0?reward/risk:0;
   const side=String(candidatePlan.direction||"").toUpperCase(),isBuy=side==="BUY"||side==="LONG",isSell=side==="SELL"||side==="SHORT";
   if([en,fin,sl].every(Number.isFinite)&&risk>0&&reward>0&&rr>=minRR&&((isBuy&&fin>en&&sl<en)||(isSell&&fin<en&&sl>en))){
