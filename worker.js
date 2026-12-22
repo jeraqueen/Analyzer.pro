@@ -229,7 +229,8 @@ function renderGeminiChart(target,chartData){
  const candidatePlan=plan||preview,minRR=Number(chartData.minRR)>0?Number(chartData.minRR):1.5;
  if(candidatePlan&&(!Array.isArray(candidatePlan.targets)||candidatePlan.targets.length<3)){
   const en=Number(candidatePlan.entry),fin=Number(candidatePlan.takeProfit),sl=Number(candidatePlan.stopLoss),risk=Math.abs(en-sl),reward=Math.abs(fin-en),rr=risk>0?reward/risk:0;
-  if([en,fin,sl].every(Number.isFinite)&&risk>0&&reward>0&&rr>=minRR&&((candidatePlan.direction==="BUY"&&fin>en&&sl<en)||(candidatePlan.direction==="SELL"&&fin<en&&sl>en))){
+  const side=String(candidatePlan.direction||"").toUpperCase(),isBuy=side==="BUY"||side==="LONG",isSell=side==="SELL"||side==="SHORT";
+  if([en,fin,sl].every(Number.isFinite)&&risk>0&&reward>0&&rr>=minRR&&((isBuy&&fin>en&&sl<en)||(isSell&&fin<en&&sl>en))){
    candidatePlan.targets=[.30,.60,1].map((f,i)=>({label:"TP"+(i+1),price:en+(fin-en)*f,riskReward:rr*f,progressFraction:f}));
   }
  }
