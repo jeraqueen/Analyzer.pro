@@ -16,11 +16,26 @@ const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v
 const round2 = v => Number((clamp(v, 0, 1) * 100).toFixed(2));
 const avg = (a, fn) => a.length ? a.reduce((s, x) => s + fn(x), 0) / a.length : 0;
 const utcDay = t => new Date(t * 1000).toISOString().slice(0, 10);
+const zonedParts = (t, zone) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date(t * 1000));
+  const value = key => parts.find(x => x.type === key)?.value || "00";
+  return { day: value("year")+"-"+value("month")+"-"+value("day"), hour: Number(value("hour")) };
+};
+const zonedSessionBars = (bars, zone, day, start, end) => (bars || []).filter(x => {
+  const p = zonedParts(x.time, zone);
+  return p.day === day && p.hour >= start && p.hour < end;
+});
 const sessionAt = t => {
-  const h = new Date(t * 1000).getUTCHours();
-  if (h < 7) return "Asian";
-  if (h < 12) return "London";
-  if (h < 20) return "New York";
+  // Use exchange-local wall clocks so London/NY killzones follow DST automatically.
+  const london = zonedParts(t, "Europe/London");
+  const newYork = zonedParts(t, "America/New_York");
+  const tokyo = zonedParts(t, "Asia/Tokyo");
+  if (london.hour >= 8 && london.hour < 11) return "London";
+  if (newYork.hour >= 8 && newYork.hour < 11) return "New York";
+  if (tokyo.hour >= 9 && tokyo.hour < 17) return "Asian";
   return "Dead zone";
 };
 const candleAgeSeconds = { "1m": 180, "5m": 600, "15m": 1800, "4h": 32400, "1d": 172800 };
@@ -72,47 +87,51 @@ function makePools(d, price, now) {
       add("Previous week low · PWL", "LOW", weekLow.low, [weekLow], 1, weekLow.time+86400);
     }
   }
-  const h = new Date(now * 1000).getUTCHours();
-  const asian = utcSessionBars(m5, day, 0, 7);
-  if (h >= 7 && asian.length >= 3) {
+  const tokyo = zonedParts(now, "Asia/Tokyo"), tokyoDay = tokyo.day, tokyoHour = tokyo.hour;
+  const asian = zonedSessionBars(m5, "Asia/Tokyo", tokyoDay, 9, 16);
+  if (tokyoHour >= 16 && asian.length >= 3) {
     const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
-    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95, dayStart+7*3600);
-    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95, dayStart+7*3600);
-  } else if (h >= 2 && h < 7 && asian.length >= 3) {
+    add("Asian range high", "HIGH", highBar.high, [highBar], 0.95, highBar.time+300);
+    add("Asian range low", "LOW", lowBar.low, [lowBar], 0.95, lowBar.time+300);
+  } else if (tokyoHour >= 11 && tokyoHour < 16 && asian.length >= 3) {
     const highBar=asian.reduce((a,b)=>b.high>a.high?b:a),lowBar=asian.reduce((a,b)=>b.low<a.low?b:a);
     add("Developing Asian high", "HIGH", highBar.high, [highBar], 0.75, highBar.time+300);
     add("Developing Asian low", "LOW", lowBar.low, [lowBar], 0.75, lowBar.time+300);
   }
-  if (priorDays.length) {
-    const prevDay = priorDays.at(-1);
-    for (const session of [{name:"Previous London",start:7,end:12},{name:"Previous New York",start:12,end:20}]) {
-      const bars = m5.filter(x => utcDay(x.time) === prevDay && new Date(x.time*1000).getUTCHours() >= session.start && new Date(x.time*1000).getUTCHours() < session.end);
-      if (bars.length >= 2) {
-        add(session.name+" high","HIGH",Math.max(...bars.map(x=>x.high)),bars,0.95,Math.floor(Date.parse(prevDay+"T00:00:00Z")/1000)+session.end*3600);
-        add(session.name+" low","LOW",Math.min(...bars.map(x=>x.low)),bars,0.95,Math.floor(Date.parse(prevDay+"T00:00:00Z")/1000)+session.end*3600);
+  for (const session of [
+    {name:"Previous London",zone:"Europe/London"},
+    {name:"Previous New York",zone:"America/New_York"}
+  ]) {
+    const today=zonedParts(now,session.zone).day;
+    const priorDays=[...new Set(m5.map(x=>zonedParts(x.time,session.zone).day))].filter(x=>x<today).sort();
+    const priorDay=priorDays.at(-1);
+    if(priorDay){
+      const bars=zonedSessionBars(m5,session.zone,priorDay,8,11);
+      if(bars.length>=2){
+        const highBar=bars.reduce((a,b)=>b.high>a.high?b:a),lowBar=bars.reduce((a,b)=>b.low<a.low?b:a);
+        add(session.name+" high","HIGH",highBar.high,[highBar],0.95,bars.at(-1).time+300);
+        add(session.name+" low","LOW",lowBar.low,[lowBar],0.95,bars.at(-1).time+300);
       }
     }
   }
-  if (h >= 7 && h < 12) {
-    const developingLondon = utcSessionBars(m5, day, 7, h + 1);
-    if (developingLondon.length >= 2) {
-      add("Developing London high", "HIGH", Math.max(...developingLondon.map(x=>x.high)), developingLondon, 0.85, developingLondon.at(-1).time+300);
-      add("Developing London low", "LOW", Math.min(...developingLondon.map(x=>x.low)), developingLondon, 0.85, developingLondon.at(-1).time+300);
+  const london=zonedParts(now,"Europe/London");
+  const londonToday=zonedSessionBars(m5,"Europe/London",london.day,8,Math.min(11,london.hour+1));
+  if(london.hour>=8&&london.hour<11&&londonToday.length>=2){
+    add("Developing London high","HIGH",Math.max(...londonToday.map(x=>x.high)),londonToday,0.85,londonToday.at(-1).time+300);
+    add("Developing London low","LOW",Math.min(...londonToday.map(x=>x.low)),londonToday,0.85,londonToday.at(-1).time+300);
+  }
+  if(london.hour>=11){
+    const completedLondon=zonedSessionBars(m5,"Europe/London",london.day,8,11);
+    if(completedLondon.length>=2){
+      add("Completed London high","HIGH",Math.max(...completedLondon.map(x=>x.high)),completedLondon,0.95,completedLondon.at(-1).time+300);
+      add("Completed London low","LOW",Math.min(...completedLondon.map(x=>x.low)),completedLondon,0.95,completedLondon.at(-1).time+300);
     }
   }
-  if (h >= 12) {
-    const todayLondon = utcSessionBars(m5, day, 7, 12);
-    if (todayLondon.length >= 2) {
-      add("Completed London high","HIGH",Math.max(...todayLondon.map(x=>x.high)),todayLondon,0.95,dayStart+12*3600);
-      add("Completed London low","LOW",Math.min(...todayLondon.map(x=>x.low)),todayLondon,0.95,dayStart+12*3600);
-    }
-  }
-  if (h >= 12 && h < 20) {
-    const developingNY = utcSessionBars(m5, day, 12, h + 1);
-    if (developingNY.length >= 2) {
-      add("Developing New York high", "HIGH", Math.max(...developingNY.map(x=>x.high)), developingNY, 0.85, developingNY.at(-1).time+300);
-      add("Developing New York low", "LOW", Math.min(...developingNY.map(x=>x.low)), developingNY, 0.85, developingNY.at(-1).time+300);
-    }
+  const ny=zonedParts(now,"America/New_York");
+  const developingNY=zonedSessionBars(m5,"America/New_York",ny.day,8,Math.min(11,ny.hour+1));
+  if(ny.hour>=8&&ny.hour<11&&developingNY.length>=2){
+    add("Developing New York high","HIGH",Math.max(...developingNY.map(x=>x.high)),developingNY,0.85,developingNY.at(-1).time+300);
+    add("Developing New York low","LOW",Math.min(...developingNY.map(x=>x.low)),developingNY,0.85,developingNY.at(-1).time+300);
   }
   // Build structural swing and equal-high/low pools independently on M1, M5 and M15.
   // M15 remains context; M1/M5 provide the nearer liquidity used by the scalp scanner.
