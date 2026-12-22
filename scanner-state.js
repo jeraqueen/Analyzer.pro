@@ -91,10 +91,13 @@ export class ScannerStateDO {
       // Live price/R progress is recalculated from fresh candles on each scan.
       // Persist journal creation and terminal WIN/LOSS transitions, not every poll.
       if (copy.status === "OPEN") {
-        delete copy.currentPrice;
-        delete copy.liveStatus;
-        delete copy.liveR;
-        delete copy.targetProgressPercent;
+        // These fields are recomputed on every seven-second market poll. They
+        // belong in the live response, not in the durable journal row.
+        for (const key of [
+          "currentPrice", "liveStatus", "liveR", "targetProgressPercent",
+          "validity", "advice", "reason", "adverseRiskUsedPercent",
+          "priceUpdatedAt"
+        ]) delete copy[key];
       }
       return copy;
     });
