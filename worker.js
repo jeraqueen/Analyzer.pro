@@ -483,8 +483,9 @@ async function handleChat(request, env) {
        const setup=suppliedSnapshot?.setup&&typeof suppliedSnapshot.setup==="object"?suppliedSnapshot.setup:{};
        const poolPrice=Number(suppliedSnapshot?.sweep?.level??rawPool?.price??setup.poolPrice);
        const poolSide=String(rawPool?.side||(String(setup.direction||"").toUpperCase()==="BUY"?"LOW":String(setup.direction||"").toUpperCase()==="SELL"?"HIGH":"")).toUpperCase();
-       const matchedActivePool=rawLevels.find(x=>String(x.side).toUpperCase()===poolSide&&Math.abs(Number(x.price)-poolPrice)<=Math.max(Math.abs(poolPrice)*1e-8,1e-9));
-       const activeLiquidity=matchedActivePool?{label:String(matchedActivePool.label).slice(0,80),side:String(matchedActivePool.side),price:Number(matchedActivePool.price),zoneLow:Number.isFinite(Number(rawPool?.zoneLow))?Number(rawPool.zoneLow):null,zoneHigh:Number.isFinite(Number(rawPool?.zoneHigh))?Number(rawPool.zoneHigh):null}:null;
+       const activePoolLabel=String(suppliedSnapshot?.sweep?.levelName??rawPool?.label??"");
+       const matchedActivePool=rawLevels.find(x=>String(x.label)===activePoolLabel&&String(x.side).toUpperCase()===poolSide);
+       const activeLiquidity=matchedActivePool?{label:String(matchedActivePool.label).slice(0,80),side:String(matchedActivePool.side),price:Number(suppliedSnapshot?.sweep?.level??poolPrice),zoneLow:Number.isFinite(Number(rawPool?.zoneLow))?Number(rawPool.zoneLow):null,zoneHigh:Number.isFinite(Number(rawPool?.zoneHigh))?Number(rawPool.zoneHigh):null}:null;
        const currentPrice=Number(oneMinute?.bars?.at(-1)?.close);
        const referenceLevels=rawLevels.map(x=>({label:String(x.label).slice(0,60),side:String(x.side).toUpperCase(),price:Number(x.price)}));
        const minRR=1.5;
