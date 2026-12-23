@@ -32,9 +32,20 @@ export class ScannerStateDO {
         );
         this.stateCache = initial;
       } else {
+        const setups = JSON.parse(row.setups);
+        // Older versions persisted the recalculated Context/liquidity-map
+        // snapshots as locked stages. Recompute those two stages from current
+        // candles after restart; retain confirmed sweep and later trade stages.
+        for (const setup of Object.values(setups)) {
+          if (!setup || typeof setup !== "object" || !Array.isArray(setup.lockedStages)) continue;
+          setup.lockedStages = setup.lockedStages.filter(stage => {
+            const index = Number(stage?.index);
+            return !Number.isInteger(index) || index >= 2;
+          });
+        }
         this.stateCache = {
           modes: JSON.parse(row.modes),
-          setups: JSON.parse(row.setups),
+          setups,
           journal: JSON.parse(row.journal),
           updatedAt: row.updated_at
         };
@@ -87,6 +98,30 @@ export class ScannerStateDO {
         delete setup.lastProgress;
         delete setup.updatedAt;
         delete setup.progress;
+
+        // Context and the six-level liquidity map are recalculated from fresh
+        // candles on every scan. Their locked-stage display details can change
+        // as a session high/low or confirmed swing moves, but they are not
+        // trade events and must not force a SQLite row rewrite every poll.
+        // Persisted trade progression begins at the actual sweep (stage index
+        // 2); retain only immutable confirmations needed to reconstruct that
+        // history after an object restart. Live proximity/price fields are
+        // intentionally excluded from this durable comparison.
+        if (Array.isArray(setup.lockedStages)) {
+          setup.lockedStages = setup.lockedStages
+            .filter(stage => stage && stage.confirmed === true && Number(stage.index) >= 2)
+            .map(stage => ({
+              index: Number(stage.index),
+              name: stage.name || "",
+              timeframe: stage.timeframe || "",
+              confirmed: true,
+              status: "CONFIRMED",
+              detail: stage.detail || "",
+              ...(stage.triggerLevel !== null && stage.triggerLevel !== undefined && Number.isFinite(Number(stage.triggerLevel))
+                ? { triggerLevel: Number(stage.triggerLevel) }
+                : {})
+            }));
+        }
       }
       return JSON.stringify(copy);
     };
