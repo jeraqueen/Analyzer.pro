@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/stretcher-eight-stage-strategy
   workflow_dispatch:
 
 jobs:
@@ -28,6 +29,7 @@ jobs:
           node -e "const fs=require('fs'),w=fs.readFileSync('worker.js','utf8');for(const s of ['/api/home','/api/manifest.webmanifest','BLACK + SIGNAL RED'])if(!w.includes(s))throw Error('Missing active red app route: '+s);console.log('Active red app routes are present')"
 
       - name: Deploy Worker and static assets
+        if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
