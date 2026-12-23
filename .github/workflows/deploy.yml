@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - hotfix/sweeper-stable-production
   pull_request:
     branches:
       - main
