@@ -140,10 +140,10 @@ function makePools(d, price, now) {
   const sessionSource=m15.length?m15:m5;
   const session=sessionWindowForNow(sessionSource,now);
   if(session?.bars?.length){
-    const last=session.bars.at(-1);
-    const tf=m15.length?"M15":"M5",step=m15.length?900:300;
-    add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),last.time+step,tf,2);
-    add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),last.time+step,tf,2);
+    const sessionStart=session.bars[0].time;
+    const tf=m15.length?"M15":"M5";
+    add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),sessionStart,tf,2);
+    add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),sessionStart,tf,2);
   }
   const swings=confirmedSwings(m5,5);
   if(swings.high)add("Swing High · SwingHigh","HIGH",swings.high.candle.high,swings.high.confirmedAt,"M5",3);
