@@ -342,9 +342,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   if(activeSweep)chosen={...activeSweep.pool,price:Number(activeSweep.sweep.level??activeSweep.pool.price),proximity:clamp(1-activeSweep.pool.distance/approachRadius)};
   const detectedSweep = activeSweep?.sweep || findLiquiditySweep(m5, chosen, direction, atr5);
   const persistedSweep = prior.sweepTime && prior.poolLabel===chosen.label && Math.abs(Number(prior.poolPrice)-chosen.price)<Math.max(Math.abs(chosen.price)*1e-8,1e-9) ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
-  const sweep = persistedSweep || detectedSweep;
+  const sweep = persistedSweep && (!detectedSweep || persistedSweep.candle.time>=detectedSweep.candle.time) ? persistedSweep : detectedSweep;
+  const sameSweepAsPrior=!!prior.sweepTime&&Number(prior.sweepTime)===Number(sweep?.candle?.time||0)&&prior.poolLabel===chosen.label;
   stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · "),"M5");
-  if (prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
+  if (sameSweepAsPrior && prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
   } else {
@@ -372,7 +373,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
   const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR, price) : null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
-  else if (prior.lockedStages?.[3]?.confirmed) stages[3] = { ...prior.lockedStages[3] };
+  else if (sameSweepAsPrior && prior.lockedStages?.[3]?.confirmed) stages[3] = { ...prior.lockedStages[3] };
   else {
     const trigger = shift?.breakLevel;
     const distance = Number.isFinite(Number(shift?.triggerDistance)) ? Number(shift.triggerDistance) : null;
@@ -397,7 +398,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
       requiredDisplacement:Number(shift?.requiredDisplacement||0)
     };
   }
-  const persistedShift = prior.shift || null;
+  const persistedShift = sameSweepAsPrior ? prior.shift || null : null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
   let retracement=0,entryZone=null,entryWindowExpired=false;
   const m1ExecutionBars=[...m1,...(d.liveCandle&&Number(d.liveCandle.time)>Number(m1.at(-1)?.time||0)?[d.liveCandle]:[])];
