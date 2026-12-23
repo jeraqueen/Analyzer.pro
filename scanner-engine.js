@@ -212,7 +212,7 @@ function findSweep(bars, pool, direction, fromTime, atr) {
 function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   if (!sweep || !atr) return null;
   // The MSS trigger is the opposing local swing formed before the sweep.
-  const before = bars.filter(x => x.time < sweep.candle.time).slice(-8);
+  const before = bars.filter(x => x.time < sweep.candle.time).slice(-40);
   if (!before.length) return null;
   const pivots=confirmedSwings(before,5);
   const requiredSwing=direction==="BUY"?pivots.high:pivots.low;
@@ -304,7 +304,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const poolCandidate=lockedPool||rankedBase[0];
   const approachRadius=Math.max(atr5*5, Math.abs(price||1)*0.0002);
   const startDistance=approachRadius;
-  const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
+  let chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
   if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity };
   // Search the full available history since the liquidity pool formed.
@@ -316,7 +316,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const activeSweep=sweepCandidates[0]||null;
   if(activeSweep)chosen={...activeSweep.pool,proximity:clamp(1-activeSweep.pool.distance/approachRadius)};
   const detectedSweep = activeSweep?.sweep || findSweep(m5, chosen, direction, chosen.formedAt || 0, atr5);
-  const persistedSweep = prior.sweepTime ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
+  const persistedSweep = prior.sweepTime && prior.poolLabel===chosen.label && Math.abs(Number(prior.poolPrice)-chosen.price)<Math.max(Math.abs(chosen.price)*1e-8,1e-9) ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
   const sweep = persistedSweep || detectedSweep;
   stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · "),"M5");
   if (prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
