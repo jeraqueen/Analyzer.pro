@@ -310,7 +310,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const side = direction === "BUY" ? "LOW" : "HIGH";
   const eligible = pools.filter(p => p.side === side);
   const storedPrior = stored?.activeSetup || {};
-  const storedPoolMatch = eligible.find(p => p.label === storedPrior.poolLabel && Math.abs(p.price-Number(storedPrior.poolPrice)) <= Math.max(Math.abs(Number(storedPrior.poolPrice)||1)*1e-8,1e-9));
+  const storedPoolMatch = eligible.find(p => p.label === storedPrior.poolLabel && (p.label.startsWith("Session ") || Math.abs(p.price-Number(storedPrior.poolPrice)) <= Math.max(Math.abs(Number(storedPrior.poolPrice)||1)*1e-8,1e-9)));
   const prior = storedPoolMatch && storedPrior.direction === direction && storedPrior.session === session ? storedPrior : {};
   const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
   const rankedBase = eligible.filter(p => !expiredSetups.some(x => {
