@@ -28,8 +28,9 @@ jobs:
         run: |
           node --check worker.js
           node --check scanner-engine.js
-          grep -q 'approved=' scanner-engine.js
-          grep -q '.slice(0,6)' scanner-engine.js
+          grep -q 'Pre-market high · PMH' scanner-engine.js
+          grep -q 'mappedCount===6' scanner-engine.js
+          grep -q 'contextProgress = contextOk ? 1' scanner-engine.js
           grep -q 'monitorOnly = session === "Dead zone" || session === "Asian"' scanner-engine.js
           grep -q 'Asian: "MONITOR"' scanner-engine.js
           grep -q 'result.tradeMonitor.status==="TAKE PROFIT REACHED"' worker.js
