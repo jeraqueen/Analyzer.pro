@@ -218,7 +218,28 @@ function refreshSignals(showLoading=true,force=false){
   ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0));
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&!["BTCUSD","ETHUSD","XRPUSD"].includes(x.symbol)&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
-  const rows=ranked.map((x,i)=>{const p=Number(x.progress||0).toFixed(2)+"%",d=x.planReady?x.direction:"WAIT";if(i<3)return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol)+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+p+'</span></div>'+renderSignalCard(x,true)+'</div>';return '<details class="market-rank-expand"><summary><span class="market-rank-number">'+(i+1)+'</span><span class="market-rank-summary-name">'+escHtml(x.symbol)+'<small>'+escHtml(d)+' · '+escHtml(x.status||"MONITORING")+'</small></span><span class="market-rank-value">'+p+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+renderSignalCard(x)+'</div></details>'}).join("");
+  // Every scanned market belongs in the ranking, even before a liquidity sweep.
+  // Retained post-sweep snapshots remain available, while fresh markets fill the board.
+  const rankedBySymbol=new Map(ranked.map(x=>[String(x.symbol||"").toUpperCase(),x]));
+  for(const x of results){
+    const symbol=String(x?.symbol||"").toUpperCase();
+    if(symbol&&!rankedBySymbol.has(symbol)){ranked.push(x);rankedBySymbol.set(symbol,x)}
+  }
+  const rankIndex=new Map(results.map((x,i)=>[String(x?.symbol||"").toUpperCase(),i]));
+  ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
+    ||Number(b.progress||0)-Number(a.progress||0)
+    ||Number(b.completedStages||0)-Number(a.completedStages||0)
+    ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0)
+    ||Number(rankIndex.get(String(a.symbol||"").toUpperCase())||0)-Number(rankIndex.get(String(b.symbol||"").toUpperCase())||0));
+  const stageNames=["Context","Liquidity Formation","Liquidity Sweep","Structure Shift (M5)","Entry Zone Retracement","Trade Validation (M1)"];
+  const rows=ranked.slice(0,16).map((x,i)=>{
+    const p=Math.max(0,Math.min(100,Number(x.progress)||0)),pct=p.toFixed(2)+"%",direction=x.planReady?x.direction:"WAIT";
+    if(i<3){
+      const full={...x,stages:Array.isArray(x.stages)&&x.stages.length===6?x.stages:stageNames.map(name=>({name,confirmed:false,progress:0,status:"WAITING",detail:"Waiting for verified candle evidence."}))};
+      return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol||"Market")+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+pct+'</span></div>'+renderSignalCard(full,true)+'</div>';
+    }
+    return '<div class="market-rank-row"><span class="market-rank-number">#'+(i+1)+'</span><div><div class="market-rank-name">'+escHtml(x.symbol||"Market")+'</div><div class="market-rank-meta">'+escHtml(direction)+' · '+escHtml(x.status||"MONITORING")+'</div><div class="market-rank-track"><span style="width:'+p+'%"></span></div></div><span class="market-rank-value">'+pct+'</span></div>';
+  }).join("");
   // Count recorded outcomes even when legacy records lack a complete plan object.
   const journalTime=x=>Number(x?.closedAt||x?.createdAt||x?.at||0);
   const journalKey=x=>String(x?.setupId||[x?.symbol||"",x?.createdAt||x?.at||"",x?.status||"",x?.direction||""].join("|"));
@@ -250,15 +271,7 @@ function refreshSignals(showLoading=true,force=false){
   const journalPanel='<section class="trade-journal"><div class="journal-heading"><strong>TRADE PERFORMANCE</strong><div class="journal-heading-actions"><span>'+allJournal.length+' records'+(journalReadFailures.length?' · INCOMPLETE':'')+'</span>'+periodMenu+'</div></div>'+journalHealth+'<div class="journal-stats"><div><small>TODAY · WIN RATE</small><b>'+todayRate.toFixed(1)+'%</b><small>'+todayWins+' wins · '+todayLosses+' losses</small></div><div><small>ALL-TIME · WIN RATE</small><b>'+winRate.toFixed(1)+'%</b><small>'+wins+' wins · '+losses+' losses</small></div><div><small>ACTIVE TRADES</small><b>'+openTrades+'</b><small>Still monitored</small></div></div>'+activeJournalPanel+'<div class="journal-periods">'+grouped+'</div><p class="journal-disclaimer">WIN/LOSS uses Analyzer Pro planned TP/SL levels, not broker-account cash P&amp;L.</p></section>';
   $("journalContent").innerHTML=journalPanel;
   connectJournalLiveFeed(activeJournal);
-  const allMarketRows=results.map(x=>{
-    const stages=Array.isArray(x?.stages)?x.stages:[];
-    const progress=Number(x?.progress||0).toFixed(2)+"%";
-    const stageCount=Number(x?.completedStages||0)+"/6";
-    const status=String(x?.status||"FEED DELAYED");
-    const detail=stages.length===6?renderSignalCard(x):'<div class="panel"><strong>'+escHtml(status)+'</strong><p class="sub">'+escHtml(x?.reason||"No fresh market data returned.")+'</p></div>';
-    return '<details class="market-rank-expand"><summary><span class="market-rank-number">·</span><span class="market-rank-summary-name">'+escHtml(x?.symbol||"Unknown")+'<small>'+escHtml(status)+' · '+stageCount+' stages</small></span><span class="market-rank-value">'+progress+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+detail+'</div></details>';
-  }).join("");
-  const board='<div class="market-rank-head"><strong>POST-SWEEP OPPORTUNITIES</strong><span>Live setups · ranked by validation and live stage progress</span></div><div class="market-rank-board">'+(rows||'<div class="panel"><strong>No eligible post-sweep opportunities yet.</strong><p class="sub">All 16 markets continue scanning below. A market enters this ranked section after a confirmed liquidity sweep. Its position remains stable while the setup progresses; Stage 6 validation releases the top slot.</p></div>')+'</div><details class="all-markets-monitor"><summary>ALL 16 MARKETS · LIVE SCAN <span>'+results.length+'/16 returned</span></summary><div class="market-rank-board">'+(allMarketRows||'<div class="panel">Waiting for market scans.</div>')+'</div></details>';
+  const board='<div class="market-rank-head"><strong>TOP 3 · FULL SIX-STAGE BREAKDOWN</strong><span>Ranks 4–16 · percentage only</span></div><div class="market-rank-board">'+(rows||'<div class="panel">Waiting for the 16 market scan results.</div>')+'</div>';
   const ready=valid.filter(x=>x.planReady===true&&(x.direction==="BUY"||x.direction==="SELL"));
   $("signalCards").innerHTML=board+(ready.length?'<details class="liquidity-details"><summary>Validated entry plans · '+ready.length+'</summary>'+ready.map((x,i)=>'<div class="signal-rank-label">VALID ENTRY '+(i+1)+'</div>'+renderSignalCard(x,true)).join("")+'</details>':'<div class="panel"><strong>WAIT · No fully validated entry.</strong><p class="sub">All six sequential stages and the active session profile are required.</p></div>')+(weekendClosed.length?'<div class="panel"><strong>MARKET CLOSED · WEEKEND ('+weekendClosed.length+')</strong><p class="sub">'+weekendClosed.map(x=>escHtml(x.symbol+": Waiting for its next market session.")).join("<br>")+'</p></div>':"")+(unavailable.length?'<div class="panel"><strong>FEED DELAYED ('+unavailable.length+')</strong><p class="sub">'+unavailable.map(x=>escHtml(x.symbol+": "+(x.reason||"Provider data stale"))).join("<br>")+'</p></div>':"");
   const stamp=new Date(data.timestamp||Date.now());$("signalUpdated").textContent="Last Worker scan "+new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(stamp)+" EAT";
