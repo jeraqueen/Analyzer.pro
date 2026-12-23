@@ -206,10 +206,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const contextProgress = contextOk ? 1 : (h4.length>=8&&d1.length>=8 ? 0.35 : 0.20);
   stages[0] = stage(STAGE_NAMES[0], contextProgress, contextOk, contextReason, "H4/D1");
   const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds), mainLiquidityPools = buildMainLiquidityPools(allPools);
-  const focusedLevels=flattenMainLiquidityPools(mainLiquidityPools).filter(x=>Number.isFinite(Number(x.price))).map(x=>({label:x.label,side:x.side,price:Number(x.price)}));
+  const focusedLevels=flattenMainLiquidityPools(mainLiquidityPools).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&Number(x.price)>0).map(x=>({label:x.label,side:x.side,price:Number(x.price)}));
   const pools=allPools.filter(p=>focusedLevels.some(x=>x.label===p.label&&x.side===p.side&&Math.abs(x.price-p.price)<1e-9));
   const mappedCount=focusedLevels.length;
-  const mappedDetail=flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+(Number.isFinite(Number(x.price))?Number(x.price).toPrecision(8):"WAITING")).join(" · ");
+  const mappedDetail=flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+(x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))?Number(x.price).toPrecision(8):"WAITING")).join(" · ");
   stages[1]=stage(STAGE_NAMES[1],mappedCount/6,mappedCount===6,
     "Six-level liquidity map "+mappedCount+"/6 · "+mappedDetail+" · pre-market: 04:00–09:30 New York time; day range: current New York calendar day.","M5");
   const mappingProgress=calculateProgress(stages);
@@ -395,12 +395,6 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const stop = sign > 0 ? confirmedSweep.extreme - buffer : confirmedSweep.extreme + buffer;
     const targets = pools.filter(p => sign > 0 ? p.price > price : p.price < price).sort((a, b) => sign > 0 ? a.price - b.price : b.price - a.price);
     let target = targets[0];
-    if (session === "Asian" && asianHigh && asianLow) {
-      const midpoint = (asianHigh.price + asianLow.price) / 2;
-      const oppositeEdge = sign > 0 ? asianHigh.price : asianLow.price;
-      const asianTargets = [{label:"Asian range midpoint",price:midpoint},{label:"Opposite Asian range edge",price:oppositeEdge}].filter(x => sign > 0 ? x.price > price : x.price < price);
-      target = asianTargets.find(x => Math.abs(x.price-price) / Math.max(Math.abs(price-stop),1e-9) >= profile.minRR) || asianTargets.at(-1) || target;
-    }
     const risk = Math.abs(price - stop), reward = target ? Math.abs(target.price - price) : 0, rr = risk > 0 ? reward / risk : 0;
     const confirmCandle = m1Last && (sign > 0 ? m1Last.close > m1Last.open : m1Last.close < m1Last.open);
     const slOk = Number.isFinite(stop) && (sign > 0 ? stop < confirmedSweep.extreme : stop > confirmedSweep.extreme);
