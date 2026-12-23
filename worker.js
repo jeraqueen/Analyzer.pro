@@ -793,9 +793,9 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         const entry=Number(monitoredPlan.entry),sl=Number(monitoredPlan.stopLoss),tp=Number(monitoredPlan.takeProfit),sign=monitoredPlan.direction==="BUY"?1:-1;
         const risk=Math.abs(entry-sl),reward=Math.abs(tp-entry),signedMove=(monitorPrice-entry)*sign;
         if(entry>0&&risk>0&&reward>0){
-          const hitTarget=signedMove>=reward,hitStop=signedMove<=-risk;
+          const rawTargetProgress=signedMove/reward*100,hitTarget=rawTargetProgress>=100,hitStop=signedMove<=-risk;
           const rMultiple=hitTarget?reward/risk:hitStop?-1:signedMove/risk;
-          const targetProgress=Math.max(-100,Math.min(100,signedMove/reward*100));
+          const targetProgress=Math.max(-100,Math.min(100,rawTargetProgress));
           const status=hitTarget?"TAKE PROFIT REACHED":hitStop?"STOP LOSS REACHED":signedMove>0?"MOVING IN FAVOUR":signedMove<0?"MOVING AGAINST":"AT ENTRY";
           const adverseDistance=monitoredPlan.direction==="BUY"?monitorPrice-sl:sl-monitorPrice;
           const adversePct=Math.max(0,Math.min(100,(risk-adverseDistance)/risk*100));
@@ -920,8 +920,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         journalRecord.priceUpdatedAt=result.tradeMonitor.updatedAt;
         if(result.tradeMonitor.status==="TAKE PROFIT REACHED"||result.tradeMonitor.status==="STOP LOSS REACHED"){
           journalRecord.status=result.tradeMonitor.status==="TAKE PROFIT REACHED"?"WIN":"LOSS";
-          journalRecord.closedAt=now;journalRecord.exitPrice=result.tradeMonitor.currentPrice;
-          journalRecord.finalR=Number(result.tradeMonitor.rMultiple);
+          journalRecord.closedAt=now;journalRecord.exitPrice=journalRecord.status==="WIN"?Number(journalRecord.plan?.takeProfit??journalRecord.plan?.targets?.at(-1)?.price):Number(result.tradeMonitor.currentPrice);
+          journalRecord.finalR=journalRecord.status==="WIN"?Math.abs(Number(journalRecord.exitPrice)-Number(journalRecord.plan?.entry))/Math.abs(Number(journalRecord.plan?.entry)-Number(journalRecord.plan?.stopLoss)):Number(result.tradeMonitor.rMultiple);
           journalRecord.currentPrice=undefined;journalRecord.liveStatus=undefined;
           journalRecord.liveR=undefined;journalRecord.targetProgressPercent=undefined;
           const closedId=journalRecord.setupId,closedStatus=journalRecord.status;
