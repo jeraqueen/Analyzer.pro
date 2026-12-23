@@ -295,7 +295,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const liquidityActivity=buildLiquidityActivity(flattenMainLiquidityPools(mainLiquidityPools),pools,m5,price,atr5,direction,contextOk,profile.minRR);
   const mappedDetail=flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+(x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))?Number(x.price).toPrecision(8):"WAITING")).join(" · ");
   stages[1]=stage(STAGE_NAMES[1],mappedCount/6,mappedCount===6,
-    "Six-level liquidity map "+mappedCount+"/6 · "+mappedDetail+" · pre-market: 04:00–09:30 New York time; day range: current New York calendar day.","M5");
+    "Six-level map "+mappedCount+"/6 · "+mappedDetail+" · priority: PDH/PDL > Session High/Low > Swing High/Low.","D1/M15/M5");
   const mappingProgress=calculateProgress(stages);
   if (!contextOk || !stages[1].confirmed || !pools.length || !atr5) {
     const reason=!contextOk ? contextReason+" · waiting for aligned H4/D1 bias; six-level mapping continues." : !stages[1].confirmed ? "Liquidity mapping is incomplete · waiting for all six required levels." : "Waiting for valid M5 ATR.";
@@ -344,7 +344,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const persistedSweep = prior.sweepTime && prior.poolLabel===chosen.label && Math.abs(Number(prior.poolPrice)-chosen.price)<Math.max(Math.abs(chosen.price)*1e-8,1e-9) ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
   const sweep = persistedSweep && (!detectedSweep || persistedSweep.candle.time>=detectedSweep.candle.time) ? persistedSweep : detectedSweep;
   const sameSweepAsPrior=!!prior.sweepTime&&Number(prior.sweepTime)===Number(sweep?.candle?.time||0)&&prior.poolLabel===chosen.label;
-  stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · "),"M5");
+  stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · ")+" · priority PDH/PDL > Session H/L > Swing H/L.","D1/M15/M5");
   if (sameSweepAsPrior && prior.lockedStages?.[2]?.confirmed && sweep) stages[2] = { ...prior.lockedStages[2] };
   if (!stages[1].confirmed) {
     stages[2] = stage(STAGE_NAMES[2], 0, false, "WAITING · liquidity formation not confirmed.", "M5");
