@@ -293,7 +293,17 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const penetrationProgress=clamp(penetration/Math.max(atr5*0.5,1e-9));
     const reclaimed=lastM5&&(direction==="BUY"?lastM5.close>chosen.price:lastM5.close<chosen.price);
     const sweepProgress=sweep?sweep.score:Math.max(0.01,0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
-    stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweep ? "Close reclaimed the liquidity level; sweep extreme " + sweep.extreme : "Sweep development · approach " + round2(approachProgress) + "% · penetration " + round2(penetrationProgress) + "% · waiting for a valid reclaim close.", "M5");
+    const sweepLevelLabel = chosen.label;
+    const sweepLevelPrice = Number(chosen.price);
+    const sweepDetail = sweep
+      ? "SWEEP CONFIRMED · " + sweepLevelLabel + " at " + sweepLevelPrice.toPrecision(8) +
+        " · sweep extreme " + Number(sweep.extreme).toPrecision(8) +
+        " · reclaim close " + Number(sweep.candle.close).toPrecision(8) +
+        " · M5 candle " + new Date(sweep.candle.time * 1000).toISOString() + "."
+      : "MONITORING · " + sweepLevelLabel + " at " + sweepLevelPrice.toPrecision(8) +
+        " · approach " + round2(approachProgress) + "% · penetration " + round2(penetrationProgress) +
+        "% · waiting for an M5 close back across this exact level.";
+    stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweepDetail, "M5");
   }
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
   if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
