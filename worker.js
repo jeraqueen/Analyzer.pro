@@ -856,6 +856,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       const setups=state.setups||{};
       journal=Array.isArray(state.journal)?state.journal:[];
+      const persistedJournalSnapshot=structuredClone(journal);
       // Recover terminal history from the durable setup archive if an older
       // release wrote the outcome to setups.history but not to journal[].
       // Only explicit WIN/LOSS outcomes are migrated; no result is inferred.
@@ -1103,12 +1104,16 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }catch(e){
           result.statePersistenceError=String(e?.message||e);
           blockUnpersistedTrade(result,result.statePersistenceError);
+          result.journalEntries=persistedJournalSnapshot.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
+          result.journalCount=persistedJournalSnapshot.length;
         }
       }else{
         result.statePersistenceError=stateReadError
           ? "Persistent journal temporarily unavailable because the Durable Objects free-tier row quota is exhausted. Market analysis is running without saving state; existing history is untouched."
           : "Durable Object storage unavailable; live scan ran without persisted history.";
         blockUnpersistedTrade(result,result.statePersistenceError);
+        result.journalEntries=persistedJournalSnapshot.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
+        result.journalCount=persistedJournalSnapshot.length;
       }
       return result;
       }catch(error){
