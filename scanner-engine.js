@@ -6,7 +6,7 @@ const STAGE_NAMES = [
   "Entry Zone Retracement",
   "Trade Validation (M1)"
 ];
-const DEFAULT_MODES = { Asian: "LIVE", London: "LIVE", "New York": "LIVE" };
+const DEFAULT_MODES = { Asian: "MONITOR", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
   Asian: { minRR: 1.5, minRangeATR: 0.65, displacementATR: 0.48, minGrade: "A", sizeMultiplier: 0.5, developingAsianMinHours: 2, poolSources: ["PDH/PDL","EQH/EQL","session high/low"] },
   London: { minRR: 1.5, minRangeATR: 0.8, displacementATR: 0.58, minGrade: "B", sizeMultiplier: 1, poolSources: ["PDH/PDL","EQH/EQL","session high/low"] },
@@ -259,15 +259,15 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
   const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), livePrice=Number(data.livePrice), livePriceTime=Number(data.livePriceTime), price = Number.isFinite(livePrice)&&livePrice>0&&livePriceTime>0&&nowSeconds-livePriceTime<=90?livePrice:(latest?.close||null);
-  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, monitorOnly = session === "Dead zone", mode = monitorOnly ? "MONITOR" : (modes[session] || "OFF");
+  const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, monitorOnly = session === "Dead zone" || session === "Asian", mode = monitorOnly ? "MONITOR" : (modes[session] || "OFF");
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
   if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
   const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
   const profile = PROFILE[session] || PROFILE.Asian;
-  const blocked = (!monitorOnly && mode === "OFF") || !profile || !["BULLISH", "BEARISH"].includes(bias);
+  const blocked = monitorOnly || mode !== "LIVE" || !profile || !["BULLISH", "BEARISH"].includes(bias);
   const contextOk = !blocked;
   const direction = bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "WAIT";
-  const contextReason = monitorOnly ? "Dead zone · market analysis only; entries disabled" : mode === "OFF" ? session + " mode OFF · scanning blocked" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
+  const contextReason = session === "Asian" ? "Asian session · monitoring only; trade entries disabled" : session === "Dead zone" ? "Dead zone · market analysis only; entries disabled" : mode !== "LIVE" ? session + " mode " + mode + " · trade entries disabled" : "H4 " + h4Bias.toLowerCase() + ", D1 " + d1Bias.toLowerCase() + ", " + session + " session · " + mode;
   const stages = STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for previous stage confirmation.", ""));
   stages[0] = stage(STAGE_NAMES[0], contextOk ? 1 : 0, contextOk, contextReason, "H4/D1");
   const atr5 = atrOf(m5), atr15 = atrOf(m15), allPools = makePools(d, price, nowSeconds), mainLiquidityPools = buildMainLiquidityPools(allPools, price);
