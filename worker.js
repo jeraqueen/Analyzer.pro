@@ -735,7 +735,7 @@ async function handleJournalHistory(env){
         known.add(id);
       }
       return {symbol,journal};
-    }catch(error){return {symbol,error:String(error?.message||error||"Journal read failed").slice(0,300)}}
+    }catch(error){const message=String(error?.stack||error?.message||error||"Journal read failed").slice(0,1200);console.error("[Analyzer Pro Journal] Durable Object read failed",symbol,message);return {symbol,error:message}}
   }));
   const readFailures=reads.filter(x=>x.error).map(x=>({symbol:x.symbol,error:x.error})),byKey=new Map();
   for(const item of reads.flatMap(x=>x.journal||[])){
