@@ -434,16 +434,18 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const spreadLimit=Math.max(atrOf(m1)*0.25,1e-9);
     const spreadAvailable=Number.isFinite(spread)&&spread>=0;
     const spreadOk=spreadAvailable&&spread<=spreadLimit;
-    const cooldowns=Array.isArray(stored?.liquidityCooldowns)?stored.liquidityCooldowns:[];
-    const cooldown=cooldowns.find(x=>x&&x.poolLabel===chosen.label&&nowSeconds-Number(x.lastTradeAt||0)<1800);
-    const maxTradesOk=stored?.maxTrades===undefined||Number(stored?.openTradeCount||0)<Number(stored.maxTrades);
-    const riskSettingOk=stored?.riskPercent===undefined||(Number(stored.riskPercent)>0&&Number(stored.riskPercent)<=2);
+    const cooldowns=Array.isArray(stored?.cooldowns)?stored.cooldowns:[];
+    const cooldown=cooldowns.find(x=>x&&x.poolLabel===chosen.label&&Math.abs(Number(x.poolPrice)-chosen.price)<=Math.max(Math.abs(chosen.price)*1e-8,1e-9)&&x.setupId!==prior.id&&nowSeconds-Number(x.createdAt||0)<1800);
+    const openTradeSetupIds=Array.isArray(stored?.openTradeSetupIds)?stored.openTradeSetupIds:[];
+    const maxTradesOk=!openTradeSetupIds.some(id=>id&&id!==prior.id);
+    const riskPercent=Number(stored?.riskPercent??1);
+    const riskSettingOk=riskPercent>0&&riskPercent<=1;
     const rr=target&&risk>0?target.reward/risk:0;
     const filtersOk=!!target&&rr>=1.5&&spreadOk&&!cooldown&&maxTradesOk&&riskSettingOk&&rangeQualityOk;
     const filterText="Target "+(target?target.label+" · "+rr.toFixed(2)+":1":"unavailable at 1.5R")+
       " · spread "+(spreadAvailable?spread.toPrecision(5)+" / max "+spreadLimit.toPrecision(5):"unavailable")+
       " · cooldown "+(cooldown?"BLOCKED":"clear")+" · max trades "+(maxTradesOk?"clear":"BLOCKED")+
-      " · risk "+(riskSettingOk?"clear":"BLOCKED")+" · session "+(mode==="LIVE"?"LIVE":"BLOCKED")+
+      " · risk cap "+riskPercent.toFixed(2)+"% "+(riskSettingOk?"clear":"BLOCKED")+" · session "+(mode==="LIVE"?"LIVE":"BLOCKED")+
       " · range "+(rangeQualityOk?"valid":"too narrow");
     stages[5]=stage(STAGE_NAMES[5],filtersOk?1:0.65,filtersOk,
       filtersOk?"VALIDATED · "+filterText+" · entry "+entry.toPrecision(8)+" · SL "+stop.toPrecision(8)+" · TP "+Number(target.price).toPrecision(8)+"."
