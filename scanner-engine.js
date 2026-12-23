@@ -455,7 +455,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const spread=Number(data.spread??(Number.isFinite(Number(data.ask))&&Number.isFinite(Number(data.bid))?Number(data.ask)-Number(data.bid):NaN));
     const spreadLimit=Math.max(atrOf(m1)*0.25,1e-9);
     const spreadAvailable=Number.isFinite(spread)&&spread>=0;
-    const spreadOk=spreadAvailable&&spread<=spreadLimit;
+    // Free OHLC candle providers do not supply bid/ask quotes. Missing spread
+    // data must remain visible as an execution warning, but must not make
+    // Stage 6 permanently impossible or prevent a valid signal being journaled.
+    // When a real spread is supplied, continue enforcing the ATR-based limit.
+    const spreadOk=!spreadAvailable||spread<=spreadLimit;
     const cooldowns=Array.isArray(stored?.cooldowns)?stored.cooldowns:[];
     const cooldown=cooldowns.find(x=>x&&x.poolLabel===chosen.label&&Math.abs(Number(x.poolPrice)-chosen.price)<=Math.max(Math.abs(chosen.price)*1e-8,1e-9)&&x.setupId!==prior.id&&nowSeconds-Number(x.createdAt||0)<1800);
     const openTradeSetupIds=Array.isArray(stored?.openTradeSetupIds)?stored.openTradeSetupIds:[];
@@ -465,7 +469,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const rr=target&&risk>0?target.reward/risk:0;
     const filtersOk=!!target&&rr>=1.5&&spreadOk&&!cooldown&&maxTradesOk&&riskSettingOk&&rangeQualityOk;
     const filterText="Target "+(target?target.label+" · "+rr.toFixed(2)+":1":"unavailable at 1.5R")+
-      " · spread "+(spreadAvailable?spread.toPrecision(5)+" / max "+spreadLimit.toPrecision(5):"unavailable")+
+      " · spread "+(spreadAvailable?spread.toPrecision(5)+" / max "+spreadLimit.toPrecision(5):"not supplied by OHLC feed · verify broker spread before execution")+
       " · cooldown "+(cooldown?"BLOCKED":"clear")+" · max trades "+(maxTradesOk?"clear":"BLOCKED")+
       " · risk cap "+riskPercent.toFixed(2)+"% "+(riskSettingOk?"clear":"BLOCKED")+" · session "+(mode==="LIVE"?"LIVE":"BLOCKED")+
       " · range "+(rangeQualityOk?"valid":"too narrow");
