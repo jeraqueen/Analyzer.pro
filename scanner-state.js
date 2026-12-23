@@ -106,7 +106,7 @@ export class ScannerStateDO {
               confirmed: true,
               status: "CONFIRMED",
               detail: stage.detail || "",
-              ...(Number.isFinite(Number(stage.triggerLevel))
+              ...(stage.triggerLevel !== null && stage.triggerLevel !== undefined && Number.isFinite(Number(stage.triggerLevel))
                 ? { triggerLevel: Number(stage.triggerLevel) }
                 : {})
             }));
