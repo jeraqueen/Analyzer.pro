@@ -297,9 +297,21 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   stages[1]=stage(STAGE_NAMES[1],mappedCount/6,mappedCount===6,
     "Six-level map "+mappedCount+"/6 · "+mappedDetail+" · priority: PDH/PDL > Session High/Low > Swing High/Low.","D1/M15/M5");
   const mappingProgress=calculateProgress(stages);
-  if (!contextOk || !stages[1].confirmed || !pools.length || !atr5) {
-    const reason=!contextOk ? contextReason+" · waiting for aligned H4/D1 bias; six-level mapping continues." : !stages[1].confirmed ? "Liquidity mapping is incomplete · waiting for all six required levels." : "Waiting for valid M5 ATR.";
-    return { symbol, direction:"WAIT", status:"MONITORING", session, mode, reason, stages, progress:mappingProgress.progress, completedStages:mappingProgress.completedStages, lastPrice:price, lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null, mainLiquidityPools, liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity, setupId:stored?.activeSetup?.id||stored?.activeSetupId||null };
+  if(!stages[1].confirmed||!pools.length||!atr5){
+    const reason=!stages[1].confirmed?"Liquidity mapping is incomplete · waiting for all six required levels.":"Waiting for valid M5 ATR.";
+    return {symbol,direction:"WAIT",status:"MONITORING",session,mode,reason,stages,progress:mappingProgress.progress,completedStages:mappingProgress.completedStages,lastPrice:price,lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null,mainLiquidityPools,liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools),liquidityActivity,setupId:stored?.activeSetup?.id||stored?.activeSetupId||null};
+  }
+  if(!contextOk){
+    const observed=pools.map(pool=>({pool,direction:pool.side==="LOW"?"BUY":"SELL",sweep:findLiquiditySweep(m5,pool,pool.side==="LOW"?"BUY":"SELL",atr5)}))
+      .filter(x=>x.sweep).sort((a,b)=>(a.pool.priority||9)-(b.pool.priority||9)||b.sweep.candle.time-a.sweep.candle.time)[0]||null;
+    stages[2]=observed
+      ? stage(STAGE_NAMES[2],1,true,"SWEEP OBSERVED · "+observed.pool.label+" at "+Number(observed.sweep.level??observed.pool.price).toPrecision(8)+" · "+(observed.direction==="BUY"?"bullish / sell-side":"bearish / buy-side")+" sweep · extreme "+Number(observed.sweep.extreme).toPrecision(8)+" · reclaim close "+Number(observed.sweep.candle.close).toPrecision(8)+" · HTF context conflict; trade progression is blocked.","M5")
+      : stage(STAGE_NAMES[2],0,false,"MONITORING · no confirmed sweep among PDH, PDL, Session High/Low or Swing High/Low. "+contextReason,"M5");
+    stages[3]=stage(STAGE_NAMES[3],0,false,"BLOCKED · aligned H4/D1 context is required before MSS trade progression.","M5");
+    stages[4]=stage(STAGE_NAMES[4],0,false,"WAITING · context and swing-break confirmation are required.","M1");
+    stages[5]=stage(STAGE_NAMES[5],0,false,"WAITING · no trade plan while H4/D1 context conflicts.","M1");
+    const p=calculateProgress(stages);
+    return {symbol,direction:"WAIT",setupDirection:"WAIT",status:"MONITORING",session,mode,reason:contextReason+" · liquidity sweeps remain visible, but no trade is allowed until H4/D1 align.",stages,progress:p.progress,completedStages:p.completedStages,lastPrice:price,lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null,mainLiquidityPools,liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools),liquidityActivity,sweep:observed?{direction:observed.direction,level:observed.sweep.level??observed.pool.price,levelName:observed.pool.label,extreme:observed.sweep.extreme,reclaimClose:observed.sweep.candle.close,time:observed.sweep.candle.time}:null,setupId:stored?.activeSetup?.id||stored?.activeSetupId||null};
   }
   const mappedSessionHigh = pools.find(p => p.label.startsWith("Session High ·"));
   const mappedSessionLow = pools.find(p => p.label.startsWith("Session Low ·"));
