@@ -1240,4 +1240,4 @@ export default {
   }
 };
 
-// Feature-branch validation only; production deployment requires explicit approval.
+// Daily/session/swing liquidity scanner · validated for production deployment.
