@@ -156,7 +156,8 @@ function makePools(d, price, now) {
     add("Session low · "+selected.name,"LOW",selected.low,selected.formedAt,0.95);
   }
   const tolerance=Math.max(atrOf(m15.slice(-100))*0.12,Math.abs(price||1)*0.00002);
-  return pools.map(x=>({...x,zoneLow:x.price-tolerance*0.35,zoneHigh:x.price+tolerance*0.35}));
+  const approved=/^(Previous day high · PDH|Previous day low · PDL|Equal highs · (H1|M15|M5|M1) EQH|Equal lows · (H1|M15|M5|M1) EQL|Session high · (Asian|London|New York)|Session low · (Asian|London|New York))$/i;
+  return pools.filter(x=>approved.test(String(x.label||""))).slice(0,6).map(x=>({...x,zoneLow:x.price-tolerance*0.35,zoneHigh:x.price+tolerance*0.35}));
 }
 function buildMainLiquidityPools(pools, price) {
   const nearest = (items, side) => items.filter(x => x.side === side && Number.isFinite(Number(x.price)))
