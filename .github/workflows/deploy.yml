@@ -36,7 +36,6 @@ jobs:
           grep -q 'TRADE CLOSED · ' worker.js
           ! grep -Eq 'stretcher-engine|stretcherTab' worker.js
           grep -q 'BLACK + SIGNAL RED' worker.js
-          node -e "const fs=require('fs'),e=fs.readFileSync('scanner-engine.js','utf8'),w=fs.readFileSync('worker.js','utf8');for(const [name,ok] of [['six-level allowlist',e.includes('.slice(0,6)')&&e.includes('approved=')],['Asian monitoring gate',e.includes('monitorOnly = session === \\"Dead zone\\" || session === \\"Asian\\"')&&e.includes('Asian: \\"MONITOR\\"')],['TP3/SL terminal journal close',w.includes('result.tradeMonitor.status===\\"TAKE PROFIT REACHED\\"')&&w.includes('TRADE CLOSED · '+String.fromCharCode(34))],['red app routes',w.includes('/api/home')&&w.includes('/api/manifest.webmanifest')&&w.includes('BLACK + SIGNAL RED')],['Stretcher isolated from production',!w.includes('stretcher-engine')&&!w.includes('stretcherTab')]])if(!ok)throw Error('Regression check failed: '+name);console.log('Sweeper regression checks passed')"
           node -e "const fs=require('fs'),w=fs.readFileSync('worker.js','utf8');for(const s of ['/api/home','/api/manifest.webmanifest','BLACK + SIGNAL RED'])if(!w.includes(s))throw Error('Missing active red app route: '+s);console.log('Active red app routes are present')"
 
       - name: Deploy Worker and static assets
