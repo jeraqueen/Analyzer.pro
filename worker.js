@@ -178,21 +178,45 @@ function refreshSignals(showLoading=true,force=false){
   const results=Array.isArray(data.results)?data.results:[];
   window.marketGeminiSnapshots=Object.fromEntries(results.map(x=>[x.symbol,x]));
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
-  // Rank only live post-sweep opportunities. Stage 3 must be confirmed;
-  // Stage 5 must not be expired. Earlier mapping continues in the background.
+  // Retain confirmed post-sweep setups across transient scan regressions.
+  // Retention is display-only: current scan data remains authoritative for entry validation.
   const hasOpenJournalTrade=x=>Array.isArray(x?.journalEntries)&&x.journalEntries.some(t=>t?.status==="OPEN");
   const isTerminalTrade=x=>/^TRADE CLOSED · (WIN|LOSS)$/.test(String(x?.status||"").toUpperCase());
+  const expiredStates=["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED","INVALIDATED"];
   const isPostSweepCandidate=x=>!isTerminalTrade(x)&&(hasOpenJournalTrade(x)
     ||(!!x.stages?.[2]?.confirmed
-      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.stages?.[4]?.status||"").toUpperCase())
+      &&!expiredStates.includes(String(x.stages?.[4]?.status||"").toUpperCase())
       &&!x.entryWindowExpired
-      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase())));
-  const ranked=valid.filter(isPostSweepCandidate)
-    .sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
-      ||Number(!!b.planReady)-Number(!!a.planReady)
-      ||Number(b.progress||0)-Number(a.progress||0)
-      ||Number(b.completedStages||0)-Number(a.completedStages||0)
-      ||Number(b.stages?.[Math.min(Number(b.completedStages)||0,5)]?.progress||0)-Number(a.stages?.[Math.min(Number(a.completedStages)||0,5)]?.progress||0));
+      &&!expiredStates.includes(String(x.status||"").toUpperCase())));
+  const retentionKey="analyzerProPostSweepRetentionV1";
+  const retentionNow=Date.now(),retentionTtl=20*60*1000;
+  let retained={};try{retained=JSON.parse(sessionStorage.getItem(retentionKey)||"{}")||{}}catch(e){retained={}}
+  for(const [symbol,item] of Object.entries(retained))if(!item||retentionNow-Number(item.lastSeen||item.firstSeen||0)>retentionTtl)delete retained[symbol];
+  const currentBySymbol=new Map(valid.map(x=>[String(x.symbol||"").toUpperCase(),x]));
+  for(const x of valid){
+    const symbol=String(x.symbol||"").toUpperCase();
+    if(isTerminalTrade(x)||expiredStates.includes(String(x.status||"").toUpperCase())||expiredStates.includes(String(x.stages?.[4]?.status||"").toUpperCase())||x.entryWindowExpired){delete retained[symbol];continue}
+    if(isPostSweepCandidate(x)){
+      const prior=retained[symbol];
+      retained[symbol]={snapshot:x,firstSeen:prior?.firstSeen||retentionNow,lastSeen:retentionNow,stale:false};
+    }
+  }
+  const ranked=[];
+  for(const [symbol,item] of Object.entries(retained)){
+    const current=currentBySymbol.get(symbol);
+    if(current&&isPostSweepCandidate(current)){ranked.push({...current,_retentionFirstSeen:item.firstSeen,_retainedDisplay:false});continue}
+    const previous=item.snapshot;
+    // Do not retain a candidate if a fresh scan explicitly says its setup expired or was cancelled.
+    if(current&&(isTerminalTrade(current)||expiredStates.includes(String(current.status||"").toUpperCase())||expiredStates.includes(String(current.stages?.[4]?.status||"").toUpperCase())||current.entryWindowExpired)){delete retained[symbol];continue}
+    if(previous&&isPostSweepCandidate(previous)){
+      ranked.push({...previous,_retentionFirstSeen:item.firstSeen,_retainedDisplay:true,status:"MONITORING · LAST CONFIRMED"});
+      item.stale=true;
+    }
+  }
+  try{sessionStorage.setItem(retentionKey,JSON.stringify(retained))}catch(e){}
+  // Keep existing setups in their original queue position; new setups join behind them.
+  ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
+    ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0));
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&!["BTCUSD","ETHUSD","XRPUSD"].includes(x.symbol)&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
   const rows=ranked.map((x,i)=>{const p=Number(x.progress||0).toFixed(2)+"%",d=x.planReady?x.direction:"WAIT";if(i<3)return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol)+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+p+'</span></div>'+renderSignalCard(x,true)+'</div>';return '<details class="market-rank-expand"><summary><span class="market-rank-number">'+(i+1)+'</span><span class="market-rank-summary-name">'+escHtml(x.symbol)+'<small>'+escHtml(d)+' · '+escHtml(x.status||"MONITORING")+'</small></span><span class="market-rank-value">'+p+'</span><span class="market-rank-arrow">⌄</span></summary><div class="market-rank-expanded">'+renderSignalCard(x)+'</div></details>'}).join("");
   // Count recorded outcomes even when legacy records lack a complete plan object.
