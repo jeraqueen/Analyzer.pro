@@ -742,6 +742,28 @@ function recalculateWorkerProgress(result) {
     result.setup.lastProgress=result.progress;
   }
 }
+function blockUnpersistedTrade(result,message) {
+  const detail=String(message||"Durable Object journal storage is unavailable.");
+  const reason="Trade validation blocked because the journal cannot be saved. "+detail+" No untracked entry signal will be issued.";
+  result.planReady=false;
+  result.plan=null;
+  result.direction="WAIT";
+  result.alertEligible=false;
+  result.status="STORAGE BLOCKED";
+  result.reason=reason;
+  result.tradeMonitor=null;
+  result.journalAvailable=false;
+  result.journalError=detail;
+  if(result.setup){
+    result.setup.plan=null;
+    result.setup.planReady=false;
+    result.setup.status="STORAGE BLOCKED";
+  }
+  if(Array.isArray(result.stages)&&result.stages[5]){
+    result.stages[5]={...result.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:"BLOCKED · "+reason};
+    recalculateWorkerProgress(result);
+  }
+}
 async function handleJournalTick(request,env){
   let body;try{body=await request.json()}catch{return Response.json({error:"Invalid tick payload"},{status:400})}
   const symbol=String(body.symbol||"").toUpperCase(),price=Number(body.price);
@@ -834,6 +856,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       const setups=state.setups||{};
       journal=Array.isArray(state.journal)?state.journal:[];
+      const persistedJournalSnapshot=structuredClone(journal);
       // Recover terminal history from the durable setup archive if an older
       // release wrote the outcome to setups.history but not to journal[].
       // Only explicit WIN/LOSS outcomes are migrated; no result is inferred.
@@ -988,6 +1011,11 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }else setups.__active=id;
         if(result.mode==="PAPER"&&!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,session:result.session,grade:result.grade,progress:result.progress,reason:"PAPER mode · journal only",at:now});
       }
+      // Never expose a validated entry when its permanent journal cannot be read.
+      // Otherwise a user could execute a signal that cannot be tracked or counted.
+      if(!stateCanPersist){
+        blockUnpersistedTrade(result,stateReadError||"Durable Object storage is unavailable.");
+      }
       // Permanent journal: create one record when a plan is first validated,
       // then close it only when the live price reaches its planned TP or SL.
       const journalId=openJournalTrade?.setupId||result.setupId||previous?.id||null;
@@ -1061,7 +1089,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       result.journalLive=journalRecord&&journalRecord.status==="OPEN"?{currentPrice:journalRecord.currentPrice,liveStatus:journalRecord.liveStatus,liveR:journalRecord.liveR,targetProgressPercent:journalRecord.targetProgressPercent}:null;
       result.journalEntries=journal.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
-      result.journalAvailable=true;
+      result.journalAvailable=false;
       result.history=result.setupId?(setups[result.setupId]?.history||[]):[];
       result.journalCount=journal.length;
       if(Object.keys(errors).length){result.providerErrors=errors;if(result.status==="FEED DELAYED")result.reason=(result.reason||"Feed delayed")+". Provider details: "+Object.entries(errors).map(([tf,msg])=>tf+" "+String(msg).slice(0,110)).join(" | ");}
@@ -1072,11 +1100,20 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           const confirmation=await saved.json().catch(()=>null);
           if(!confirmation||confirmation.ok!==true)throw Error("Durable Object did not confirm journal persistence");
           rememberScannerState(symbol,{modes:state.modes,setups,journal});
-        }catch(e){result.statePersistenceError=String(e?.message||e)}
+          result.journalAvailable=true;
+        }catch(e){
+          result.statePersistenceError=String(e?.message||e);
+          blockUnpersistedTrade(result,result.statePersistenceError);
+          result.journalEntries=persistedJournalSnapshot.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
+          result.journalCount=persistedJournalSnapshot.length;
+        }
       }else{
         result.statePersistenceError=stateReadError
           ? "Persistent journal temporarily unavailable because the Durable Objects free-tier row quota is exhausted. Market analysis is running without saving state; existing history is untouched."
           : "Durable Object storage unavailable; live scan ran without persisted history.";
+        blockUnpersistedTrade(result,result.statePersistenceError);
+        result.journalEntries=persistedJournalSnapshot.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
+        result.journalCount=persistedJournalSnapshot.length;
       }
       return result;
       }catch(error){
