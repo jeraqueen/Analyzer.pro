@@ -243,6 +243,7 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   const requiredSwing=direction==="BUY"?pivots.high:pivots.low;
   if(!requiredSwing)return null;
   const breakLevel=direction==="BUY"?requiredSwing.candle.high:requiredSwing.candle.low;
+  const swingLabel=direction==="BUY"?"SwingHigh":"SwingLow";
   const after = bars.filter(x => x.time > sweep.candle.time);
   const live = Number(livePrice);
   const lastAfter = after.at(-1) || null;
@@ -250,7 +251,7 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   const liveBeyond = Number.isFinite(live) && (direction === "BUY" ? live > breakLevel : live < breakLevel);
   const liveProgress = clamp(1-triggerDistance/Math.max(atr*3,1e-9));
   let candidate = {
-    candle: lastAfter || bars.at(-1), breakLevel, fvg:null,
+    candle: lastAfter || bars.at(-1), breakLevel, swingLabel, fvg:null,
     score: Math.min(0.95, liveProgress*0.75), confirmed:false,
     triggerDistance, livePrice:Number.isFinite(live)?live:null,
     liveBeyond, closeBeyond:false, displacement:0,
@@ -267,7 +268,7 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
     const liveBreakProgress = Number.isFinite(live) ? liveProgress : 0;
     const bodyScore = clamp(displacement/Math.max(atr*threshold,1e-9));
     const score = Math.min(0.95,0.30*breakProximity+0.25*directionalProgress+0.20*bodyScore+0.10*(fvg?1:0)+0.15*liveBreakProgress);
-    const info = {candle:c,breakLevel,fvg:fvg?(direction==="BUY"?{low:prior.high,high:c.low}:{low:c.high,high:prior.low}):null,score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
+    const info = {candle:c,breakLevel,swingLabel,fvg:fvg?(direction==="BUY"?{low:prior.high,high:c.low}:{low:c.high,high:prior.low}):null,score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
     // Confirmation requires an M5 candle close through the trigger with displacement.
     if (closeBeyond) return {...info,confirmed:true,swingCandleTime:requiredSwing.candle.time,swingLevel:breakLevel};
     candidate = info;
@@ -387,14 +388,14 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const closeText = shift?.closeBeyond ? "Latest M5 close is beyond the trigger" : "Latest M5 close has NOT broken the trigger";
     const liveText = shift?.liveBeyond ? "Live price is beyond the trigger intrabar" : "Live price has not crossed the trigger";
     const displacementText = shift?.closeBeyond
-      ? "M5 candle body " + Number(shift.displacement||0).toFixed(5) + " / required " + Number(shift.requiredDisplacement||0).toFixed(5)
-      : "A completed M5 close through the trigger is still required";
+      ? "Completed M5 candle close crossed " + (direction==="BUY"?"above SwingHigh":"below SwingLow")
+      : "A completed M5 close through the swing trigger is still required";
     const detail = shift
       ? "MSS DEVELOPING · trigger " + Number(trigger).toFixed(5) + " · live distance " + (distance===null?"unavailable":distance.toFixed(5)) + " · " + liveText + " · " + closeText + " · " + displacementText + ". Progress is proximity only; not a confirmed shift."
       : "MSS trigger is being calculated from the pre-sweep M5 swing; no structure confirmation yet.";
     stages[3] = {
       ...stage(STAGE_NAMES[3], Math.max(0.01,shift?.score||0), !!shift?.confirmed,
-        shift?.confirmed ? "MSS CONFIRMED · completed M5 candle closed beyond trigger " + Number(trigger).toFixed(5) + " with sufficient displacement. FVG is optional confluence."
+        shift?.confirmed ? "MSS CONFIRMED · completed M5 candle closed " + (direction==="BUY"?"above SwingHigh ":"below SwingLow ") + Number(trigger).toFixed(5) + ". FVG is optional confluence."
         : detail, "M5"),
       triggerLevel:Number.isFinite(Number(trigger))?Number(trigger):null,
       triggerDistance:distance,
