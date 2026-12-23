@@ -151,11 +151,12 @@ function refreshSignals(showLoading=true,force=false){
   // Rank only live post-sweep opportunities. Stage 3 must be confirmed;
   // Stage 5 must not be expired. Earlier mapping continues in the background.
   const hasOpenJournalTrade=x=>Array.isArray(x?.journalEntries)&&x.journalEntries.some(t=>t?.status==="OPEN");
-  const isPostSweepCandidate=x=>hasOpenJournalTrade(x)
+  const isTerminalTrade=x=>/^TRADE CLOSED · (WIN|LOSS)$/.test(String(x?.status||"").toUpperCase());
+  const isPostSweepCandidate=x=>!isTerminalTrade(x)&&(hasOpenJournalTrade(x)
     ||(!!x.stages?.[2]?.confirmed
       &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.stages?.[4]?.status||"").toUpperCase())
       &&!x.entryWindowExpired
-      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase()));
+      &&!["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED"].includes(String(x.status||"").toUpperCase())));
   const ranked=valid.filter(isPostSweepCandidate)
     .sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
       ||Number(!!b.planReady)-Number(!!a.planReady)
