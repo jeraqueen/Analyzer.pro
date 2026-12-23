@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/stretcher-eight-stage-strategy
   workflow_dispatch:
 
 jobs:
@@ -24,9 +25,12 @@ jobs:
         run: |
           node --check worker.js
           node --check scanner-engine.js
+          node --check stretcher-engine.js
+          node -e "const fs=require('fs'),vm=require('vm'),w=fs.readFileSync('worker.js','utf8'),a=w.indexOf('let stretcherBusy=false'),b=w.indexOf('</script>',a);if(a<0||b<0)throw Error('Stretcher UI script missing');new vm.Script(w.slice(a,b));console.log('Stretcher UI script syntax is valid')"
           node -e "const fs=require('fs'),w=fs.readFileSync('worker.js','utf8');for(const s of ['/api/home','/api/manifest.webmanifest','BLACK + SIGNAL RED'])if(!w.includes(s))throw Error('Missing active red app route: '+s);console.log('Active red app routes are present')"
 
       - name: Deploy Worker and static assets
+        if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
