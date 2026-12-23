@@ -84,82 +84,111 @@ export function calculateProgress(stages) {
   return {completedStages,progress:Number(((100/6)*(completedStages+currentFraction)).toFixed(2))};
 }
 const utcSessionBars = (bars, day, start, end) => (bars || []).filter(x => utcDay(x.time) === day && new Date(x.time * 1000).getUTCHours() >= start && new Date(x.time * 1000).getUTCHours() < end);
+function sessionWindowForNow(bars, now) {
+  const definitions = [
+    {name:"New York",zone:"America/New_York",start:8,end:17,priority:3},
+    {name:"London",zone:"Europe/London",start:8,end:17,priority:2},
+    {name:"Asia",zone:"Asia/Tokyo",start:9,end:18,priority:1}
+  ];
+  const active=definitions.filter(s=>{const p=zonedParts(now,s.zone);return p.hour>=s.start&&p.hour<s.end;});
+  let selected=active.sort((a,b)=>b.priority-a.priority)[0]||null;
+  if(!selected){
+    const candidates=definitions.map(s=>{
+      const day=zonedParts(now,s.zone).day;
+      const matching=(bars||[]).filter(x=>{const p=zonedParts(x.time,s.zone);return p.day===day&&p.hour>=s.start&&p.hour<s.end;});
+      return {...s,matching,last:matching.at(-1)?.time||0};
+    }).filter(x=>x.matching.length).sort((a,b)=>b.last-a.last||b.priority-a.priority);
+    selected=candidates[0]||null;
+  }
+  if(!selected)return null;
+  const day=zonedParts(now,selected.zone).day;
+  const matching=(bars||[]).filter(x=>{const p=zonedParts(x.time,selected.zone);return p.day===day&&p.hour>=selected.start&&p.hour<selected.end;});
+  return matching.length?{...selected,day,bars:matching}:null;
+}
+function confirmedSwings(bars, lookback=5) {
+  const highs=[],lows=[];
+  for(let i=lookback;i<bars.length-lookback;i++){
+    const c=bars[i],left=bars.slice(i-lookback,i),right=bars.slice(i+1,i+lookback+1);
+    if(left.every(x=>c.high>x.high)&&right.every(x=>c.high>=x.high))
+      highs.push({candle:c,confirmedAt:bars[i+lookback].time});
+    if(left.every(x=>c.low<x.low)&&right.every(x=>c.low<=x.low))
+      lows.push({candle:c,confirmedAt:bars[i+lookback].time});
+  }
+  return {high:highs.at(-1)||null,low:lows.at(-1)||null};
+}
 function makePools(d, price, now) {
   const pools=[];
-  const add=(label,side,value,formedAt,quality=1)=>{
+  const add=(label,side,value,formedAt,timeframe,priority)=>{
     if(Number.isFinite(Number(value))&&Number(value)>0)
-      pools.push({label,side,price:Number(value),quality,touches:1,formedAt,distance:Math.abs(price-Number(value))});
+      pools.push({label,side,price:Number(value),quality:1,touches:1,formedAt:Number(formedAt)||0,timeframe,priority,distance:Math.abs(price-Number(value))});
   };
-  const m5=d["5m"]||[],daily=d["1d"]||[];
-  const today=zonedParts(now,"America/New_York").day;
-  const dated=m5.map(x=>({bar:x,parts:zonedParts(x.time,"America/New_York")})).filter(x=>x.parts.day);
-  const priorDays=[...new Set(dated.map(x=>x.parts.day).filter(day=>day<today))].sort();
-  const priorDay=priorDays.at(-1);
-  const priorBars=priorDay?dated.filter(x=>x.parts.day===priorDay).map(x=>x.bar):[];
-  if(priorBars.length){
-    add("Previous day high · PDH","HIGH",Math.max(...priorBars.map(x=>x.high)),priorBars.at(-1).time+300);
-    add("Previous day low · PDL","LOW",Math.min(...priorBars.map(x=>x.low)),priorBars.at(-1).time+300);
+  const m5=d["5m"]||[],m15=d["15m"]||[],daily=d["1d"]||[];
+  const previousDaily=daily.filter(x=>Number(x.time)+86400<=now).at(-1);
+  if(previousDaily){
+    add("Previous Day High · PDH","HIGH",previousDaily.high,previousDaily.time+86400,"D1",1);
+    add("Previous Day Low · PDL","LOW",previousDaily.low,previousDaily.time+86400,"D1",1);
   }else{
-    const priorDaily=daily.filter(x=>zonedParts(x.time,"America/New_York").day<today).at(-1);
-    if(priorDaily){
-      add("Previous day high · PDH","HIGH",priorDaily.high,priorDaily.time+86400);
-      add("Previous day low · PDL","LOW",priorDaily.low,priorDaily.time+86400);
+    const today=zonedParts(now,"America/New_York").day;
+    const dated=m5.map(x=>({bar:x,parts:zonedParts(x.time,"America/New_York")})).filter(x=>x.parts.day);
+    const priorDay=[...new Set(dated.map(x=>x.parts.day).filter(day=>day<today))].sort().at(-1);
+    const priorBars=priorDay?dated.filter(x=>x.parts.day===priorDay).map(x=>x.bar):[];
+    if(priorBars.length){
+      add("Previous Day High · PDH","HIGH",Math.max(...priorBars.map(x=>x.high)),priorBars.at(-1).time+300,"D1",1);
+      add("Previous Day Low · PDL","LOW",Math.min(...priorBars.map(x=>x.low)),priorBars.at(-1).time+300,"D1",1);
     }
   }
-  // US pre-market: 04:00–09:30 America/New_York; DST is automatic.
-  const premarket=dated.filter(x=>x.parts.day===today&&x.parts.hour>=4&&(x.parts.hour<9||(x.parts.hour===9&&x.parts.minute<30))).map(x=>x.bar);
-  if(premarket.length){
-    add("Pre-market high · PMH","HIGH",Math.max(...premarket.map(x=>x.high)),premarket.at(-1).time+300);
-    add("Pre-market low · PML","LOW",Math.min(...premarket.map(x=>x.low)),premarket.at(-1).time+300);
+  const sessionSource=m15.length?m15:m5;
+  const session=sessionWindowForNow(sessionSource,now);
+  if(session?.bars?.length){
+    const last=session.bars.at(-1);
+    const tf=m15.length?"M15":"M5",step=m15.length?900:300;
+    add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),last.time+step,tf,2);
+    add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),last.time+step,tf,2);
   }
-  const todayBars=dated.filter(x=>x.parts.day===today).map(x=>x.bar);
-  if(todayBars.length){
-    add("Day high · DH","HIGH",Math.max(...todayBars.map(x=>x.high)),todayBars.at(-1).time+300);
-    add("Day low · DL","LOW",Math.min(...todayBars.map(x=>x.low)),todayBars.at(-1).time+300);
-  }
+  const swings=confirmedSwings(m5,5);
+  if(swings.high)add("Swing High · SwingHigh","HIGH",swings.high.candle.high,swings.high.confirmedAt,"M5",3);
+  if(swings.low)add("Swing Low · SwingLow","LOW",swings.low.candle.low,swings.low.confirmedAt,"M5",3);
   const tolerance=Math.max(atrOf(m5.slice(-100))*0.12,Math.abs(price||1)*0.00002);
-  return pools.slice(0,6).map(x=>({...x,zoneLow:x.price-tolerance*0.35,zoneHigh:x.price+tolerance*0.35}));
+  return pools.map(x=>({...x,zoneLow:x.price-tolerance*0.35,zoneHigh:x.price+tolerance*0.35}));
 }
 function buildMainLiquidityPools(pools) {
   const pick=label=>pools.find(x=>x.label===label);
   const pack=(key,label,timeframe,high,low)=>({key,label,timeframe,high:high?{label:high.label,price:high.price}:null,low:low?{label:low.label,price:low.price}:null});
+  const sessionPool=pools.find(x=>x.label.startsWith("Session High ·"));
+  const sessionLow=pools.find(x=>x.label.startsWith("Session Low ·"));
   return [
-    pack("previous-day","Previous Day High / Low","D1",pick("Previous day high · PDH"),pick("Previous day low · PDL")),
-    pack("pre-market","Pre-market High / Low","M5",pick("Pre-market high · PMH"),pick("Pre-market low · PML")),
-    pack("day-range","High / Low of Day","M5",pick("Day high · DH"),pick("Day low · DL"))
+    pack("previous-day","Previous Day High / Low","D1",pick("Previous Day High · PDH"),pick("Previous Day Low · PDL")),
+    pack("session","Current Trading Session High / Low",sessionPool?.timeframe||"M15",sessionPool,sessionLow),
+    pack("swing","Latest Confirmed 5-Bar Swing High / Low","M5",pick("Swing High · SwingHigh"),pick("Swing Low · SwingLow"))
   ];
 }
 function flattenMainLiquidityPools(groups) {
   const out=[];
-  for(const g of groups||[]) {
-    out.push({label:g.high?.label||g.label+" high unavailable",side:"HIGH",price:g.high?.price??null,timeframe:g.timeframe});
-    out.push({label:g.low?.label||g.label+" low unavailable",side:"LOW",price:g.low?.price??null,timeframe:g.timeframe});
+  for(let i=0;i<(groups||[]).length;i++){
+    const g=groups[i],priority=i+1;
+    out.push({label:g.high?.label||g.label+" high unavailable",side:"HIGH",price:g.high?.price??null,timeframe:g.timeframe,priority});
+    out.push({label:g.low?.label||g.label+" low unavailable",side:"LOW",price:g.low?.price??null,timeframe:g.timeframe,priority});
   }
   return out;
 }
 function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, contextOk, minRR) {
-  const latest=bars.at(-1), approachRadius=Math.max(atr*5,Math.abs(price||1)*0.0002);
+  const latest=bars.at(-1),approachRadius=Math.max(atr*2,Math.abs(price||1)*0.0001);
   return (levels||[]).map(level=>{
     const pool=(pools||[]).find(p=>p.label===level.label&&p.side===level.side);
-    if(!pool) return {...level,status:"UNAVAILABLE",distance:null,setupPotential:false,detail:"This level has not formed from available candles."};
+    if(!pool)return {...level,status:"UNAVAILABLE",distance:null,setupPotential:false,detail:"This level has not formed from available candles."};
     const direction=level.side==="LOW"?"BUY":"SELL",distance=Math.abs(price-pool.price);
     const sweep=findSweep(bars,pool,direction,pool.formedAt||0,atr);
     const invalid=!!sweep&&!!latest&&latest.time>sweep.candle.time&&(direction==="BUY"?latest.close<sweep.extreme:latest.close>sweep.extreme);
-    const swept=!!sweep&&!invalid;
-    const approaching=!swept&&distance<=approachRadius;
-    const aligned=contextOk&&direction===biasDirection;
-    const targets=(levels||[]).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&
-      (direction==="BUY"?x.price>price:x.price<price));
-    const target=targets.sort((x,y)=>direction==="BUY"?x.price-y.price:y.price-x.price)[0];
-    const risk=swept?Math.abs(pool.price-sweep.extreme):0;
-    const reward=target?Math.abs(target.price-pool.price):0;
-    const rr=risk>0?reward/risk:0;
-    const setupPotential=swept&&aligned&&!!target&&rr>=minRR;
+    const swept=!!sweep&&!invalid,approaching=!swept&&distance<=approachRadius;
+    const targets=(levels||[]).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&(direction==="BUY"?x.price>price:x.price<price));
+    const target=targets.sort((x,y)=>(x.priority||9)-(y.priority||9)||(direction==="BUY"?x.price-y.price:y.price-x.price))[0];
+    const risk=swept?Math.abs(pool.price-sweep.extreme):0,reward=target?Math.abs(target.price-pool.price):0,rr=risk>0?reward/risk:0;
+    const setupPotential=swept&&contextOk&&!!target&&rr>=minRR;
     let status="NOT REACHED",detail="Price has not approached this liquidity level.";
-    if(invalid){status="SWEEP INVALIDATED";detail="Price continued beyond the sweep extreme; this interaction is no longer valid."}
-    else if(setupPotential){status="SWEPT · SETUP POTENTIAL";detail=direction+" liquidity swept; aligned H4/D1 bias and an opposing target offer estimated "+rr.toFixed(2)+":1. M5 structure shift and M1 entry confirmation are still required."}
-    else if(swept){status="SWEPT · WAIT";detail="Liquidity was swept, but the bias/target/reward conditions do not yet support a setup. Wait for fresh confirmation."}
-    else if(approaching){status="APPROACHING";detail="Price is "+distance.toPrecision(6)+" from this level; monitoring for penetration and a reclaim close."}
+    if(invalid){status="SWEEP INVALIDATED";detail="Price closed beyond the sweep extreme; this interaction is invalidated.";}
+    else if(setupPotential){status="SWEPT · SETUP POTENTIAL";detail=direction+" sweep of "+level.label+"; estimated opposing-liquidity reward "+rr.toFixed(2)+":1. Swing-break confirmation is still required.";}
+    else if(swept){status="SWEPT · WAIT";detail=direction+" sweep of "+level.label+" confirmed; waiting for the required swing break and valid opposing target.";}
+    else if(approaching){status="APPROACHING";detail="Price is approaching "+level.label+"; waiting for a wick through the level and a close back inside.";}
     return {...level,status,distance:Number(distance.toPrecision(8)),setupPotential,setupDirection:direction,estimatedRR:Number(rr.toFixed(2)),detail};
   });
 }
