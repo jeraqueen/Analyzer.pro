@@ -665,6 +665,28 @@ const prompt = [
 
 function sigCandles(raw){const a=Array.isArray(raw)?raw:(raw?.candles||raw?.data||raw?.result||raw?.ohlc||raw?.bars||[]);return a.map(x=>{const o=Number(x.open??x.o),h=Number(x.high??x.h),l=Number(x.low??x.l),c=Number(x.close??x.c);const rv=Number(x.volume??x.vol),tv=Number(x.tickVolume??x.tick_volume);const v=Number.isFinite(rv)&&rv>0?rv:(Number.isFinite(tv)&&tv>0?tv:null);const rawTime=x.timestamp??x.time??x.openTime??x.open_time;const numericTime=typeof rawTime==="number"||(typeof rawTime==="string"&&rawTime.trim()!==""&&Number.isFinite(Number(rawTime)));let t=numericTime?Number(rawTime):Date.parse(rawTime)/1000;if(Number.isFinite(t)&&t>1e12)t=Math.floor(t/1000);return [o,h,l,c].every(Number.isFinite)&&[o,h,l,c].every(v=>v>0)&&Number.isFinite(t)&&t>0&&h>=Math.max(o,c)&&l<=Math.min(o,c)&&h>=l?{open:o,high:h,low:l,close:c,volume:v,volumeKind:Number.isFinite(rv)&&rv>0?"real":"tick",time:Math.floor(t)}:null}).filter(Boolean).sort((x,y)=>x.time-y.time)}
 
+const SCANNER_STATE_MEMORY_CACHE = new Map();
+const SCANNER_STATE_MEMORY_CACHE_TTL_MS = 60_000;
+function cachedScannerState(symbol) {
+  const item=SCANNER_STATE_MEMORY_CACHE.get(symbol);
+  if(!item)return null;
+  if(Date.now()-item.at>SCANNER_STATE_MEMORY_CACHE_TTL_MS){SCANNER_STATE_MEMORY_CACHE.delete(symbol);return null;}
+  return structuredClone(item.state);
+}
+function rememberScannerState(symbol,state) {
+  if(SCANNER_STATE_MEMORY_CACHE.size>32)SCANNER_STATE_MEMORY_CACHE.clear();
+  SCANNER_STATE_MEMORY_CACHE.set(symbol,{at:Date.now(),state:structuredClone(state)});
+}
+async function readScannerState(env,symbol,stub=null) {
+  const cached=cachedScannerState(symbol);
+  const target=stub||await scannerObjectState(env,symbol);
+  if(cached)return {stub:target,state:cached,cached:true};
+  const response=await target.fetch("https://scanner-state/state");
+  if(!response.ok)throw Error("Durable Object returned HTTP "+response.status);
+  const state=await response.json();
+  rememberScannerState(symbol,state);
+  return {stub:target,state,cached:false};
+}
 async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
 }
@@ -724,7 +746,7 @@ async function handleJournalTick(request,env){
   if(!SCAN_SYMBOLS.has(symbol)||!Number.isFinite(price)||price<=0)return Response.json({error:"Invalid symbol or price"},{status:400});
   let stub;try{stub=await scannerObjectState(env,symbol)}catch{}
   if(!stub)return Response.json({error:"Journal storage unavailable; result not changed"},{status:503});
-  let state;try{const response=await stub.fetch("https://scanner-state/state");if(!response.ok)throw Error("Durable Object returned HTTP "+response.status);state=await response.json()}catch(e){return Response.json({error:"Journal state unavailable; retry next tick: "+String(e?.message||e)},{status:503})}
+  let state;try{state=(await readScannerState(env,symbol,stub)).state}catch(e){return Response.json({error:"Journal state unavailable; retry next tick: "+String(e?.message||e)},{status:503})}
   const journal=Array.isArray(state.journal)?state.journal:[],trade=journal.filter(x=>x.status==="OPEN"&&x.symbol===symbol).sort((a,b)=>b.createdAt-a.createdAt)[0];
   if(!trade?.plan)return Response.json({ok:true,closed:false,status:"NO_OPEN_TRADE"});
   const p=trade.plan,entry=Number(p.entry),sl=Number(p.stopLoss),sign=trade.direction==="BUY"?1:-1,risk=Math.abs(entry-sl),move=(price-entry)*sign;
@@ -737,7 +759,7 @@ async function handleJournalTick(request,env){
   const finalTarget=targets.length?Number(targets.at(-1).price):Number(p.takeProfit),finalMove=(price-entry)*sign,hitStop=move<=-risk,rawTargetProgress=Number.isFinite(finalTarget)&&Math.abs(finalTarget-entry)>0?finalMove/Math.abs(finalTarget-entry)*100:0,hitFinal=Number.isFinite(finalTarget)&&((sign>0?price>=finalTarget:price<=finalTarget)||rawTargetProgress>=100);
   trade.targetProgressPercent=Number.isFinite(finalTarget)&&Math.abs(finalTarget-entry)>0?Math.max(0,Math.min(100,rawTargetProgress)):0;
   trade.currentPrice=price;trade.liveR=move/risk;trade.liveStatus=hitStop?"STOP LOSS REACHED":hitFinal?"TP3 REACHED":trade.targetHits.length?"TP"+Math.max(...trade.targetHits)+" HIT":move>=0?"MOVING IN FAVOUR":"MOVING AGAINST";
-  if(!hitStop&&!hitFinal){const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups:state.setups,journal})});if(!saved.ok)return Response.json({error:"Could not save target progress"},{status:503});return Response.json({ok:true,closed:false,status:"OPEN",price,targetHits:trade.targetHits,targetProgressPercent:trade.targetProgressPercent});}
+  if(!hitStop&&!hitFinal){const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups:state.setups,journal})});if(!saved.ok)return Response.json({error:"Could not save target progress"},{status:503});rememberScannerState(symbol,{modes:state.modes,setups:state.setups,journal});return Response.json({ok:true,closed:false,status:"OPEN",price,targetHits:trade.targetHits,targetProgressPercent:trade.targetProgressPercent});}
   const status=hitStop?"LOSS":"WIN";
   const now=Math.floor(Date.now()/1000);
   trade.status=status;trade.closedAt=now;trade.exitPrice=status==="WIN"?finalTarget:price;trade.finalR=status==="WIN"?Math.abs(finalTarget-entry)/risk:-1;
@@ -749,7 +771,7 @@ async function handleJournalTick(request,env){
   setup.status=status;setup.closedAt=now;setup.exitPrice=price;
   setup.history=[...(setup.history||[]),{type:status,reason:status==="WIN"?"Take-profit reached on live tick.":"Stop-loss reached on live tick.",at:now,price}];
   setups[trade.setupId]=setup;if(setups.__active===trade.setupId)delete setups.__active;
-  try{const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});if(!saved.ok)throw Error("State save failed");}
+  try{const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});if(!saved.ok)throw Error("State save failed");rememberScannerState(symbol,{modes:state.modes,setups,journal});}
   catch(e){return Response.json({error:"Could not persist terminal result: "+String(e.message||e)},{status:503})}
   return Response.json({ok:true,closed:true,symbol,status,price,finalR:trade.finalR,closedAt:now,targetHits:trade.targetHits});
 }
@@ -759,9 +781,7 @@ async function handleJournalHistory(env){
     try{
       const stub=await scannerObjectState(env,symbol);
       if(!stub)throw Error("Durable Object namespace unavailable");
-      const response=await stub.fetch("https://scanner-state/state");
-      if(!response.ok)throw Error("Durable Object returned HTTP "+response.status);
-      const state=await response.json(),journal=Array.isArray(state.journal)?state.journal.slice():[];
+      const state=(await readScannerState(env,symbol,stub)).state,journal=Array.isArray(state.journal)?state.journal.slice():[];
       const setups=state.setups&&typeof state.setups==="object"?state.setups:{},known=new Set(journal.map(x=>String(x?.setupId||"")).filter(Boolean)),now=Math.floor(Date.now()/1000);
       for(const [id,setup] of Object.entries(setups)){
         if(!id||id==="__active"||!setup||typeof setup!=="object"||known.has(id))continue;
@@ -798,9 +818,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       try{stub=await scannerObjectState(env,symbol)}catch(e){stateReadError=String(e?.message||e)}
       if(stub&&!stateReadError){
         try{
-          const stateResponse=await stub.fetch("https://scanner-state/state");
-          if(!stateResponse.ok)throw Error("Durable Object returned HTTP "+stateResponse.status);
-          state=await stateResponse.json();
+          state=(await readScannerState(env,symbol,stub)).state;
         }catch(e){stateReadError=String(e?.message||e)}
       }
       if(!stub&&!stateReadError)stateReadError="Durable Object namespace unavailable";
@@ -1049,6 +1067,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           if(!saved.ok)throw Error("Durable Object write returned HTTP "+saved.status);
           const confirmation=await saved.json().catch(()=>null);
           if(!confirmation||confirmation.ok!==true)throw Error("Durable Object did not confirm journal persistence");
+          rememberScannerState(symbol,{modes:state.modes,setups,journal});
         }catch(e){result.statePersistenceError=String(e?.message||e)}
       }else{
         result.statePersistenceError=stateReadError
@@ -1071,8 +1090,8 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(alt.stages?.[5]?.confirmed){alt.stages[5]={...alt.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:reason};recalculateWorkerProgress(alt)}
       if(alt.setupId){
         try{
-          const stub=await scannerObjectState(env,alt.symbol),state=await(await stub.fetch("https://scanner-state/state")).json(),record=state.setups?.[alt.setupId];
-          if(record){record.status="BLOCKED";record.history=[...(record.history||[]),{type:"PAUSED",reason,at:now}];state.setups[alt.setupId]=record;await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)})}
+          const stub=await scannerObjectState(env,alt.symbol),state=(await readScannerState(env,alt.symbol,stub)).state,record=state.setups?.[alt.setupId];
+          if(record){record.status="BLOCKED";record.history=[...(record.history||[]),{type:"PAUSED",reason,at:now}];state.setups[alt.setupId]=record;const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state)});if(saved.ok)rememberScannerState(alt.symbol,state)}
         }catch{}
       }
     }
