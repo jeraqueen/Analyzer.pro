@@ -278,6 +278,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
   const latest = m1.at(-1) || m5.at(-1) || m15.at(-1), livePrice=Number(data.livePrice), livePriceTime=Number(data.livePriceTime), price = Number.isFinite(livePrice)&&livePrice>0&&livePriceTime>0&&nowSeconds-livePriceTime<=90?livePrice:(latest?.close||null);
   const session = sessionAt(nowSeconds), modes = { ...DEFAULT_MODES }, monitorOnly = session === "Dead zone" || session === "Asian", mode = monitorOnly ? "MONITOR" : (modes[session] || "OFF");
+  const currentSpread=Number(data.spread??(Number.isFinite(Number(data.ask))&&Number.isFinite(Number(data.bid))?Number(data.ask)-Number(data.bid):NaN));
   const missing = ["1m", "5m", "15m", "4h", "1d"].filter(tf => !d[tf]?.length || nowSeconds - d[tf].at(-1).time > candleAgeSeconds[tf]);
   if (missing.length) return { symbol, status: "FEED DELAYED", feedAvailable: false, completedStages: 0, reason: "Stale or missing candles: " + missing.join(", "), stages: STAGE_NAMES.map(n => stage(n, 0, false, "Waiting for fresh provider candles.", "")), progress: 0, session, mode };
   const h4Bias = biasOf(h4), d1Bias = biasOf(d1), bias = h4Bias === d1Bias ? h4Bias : "CONFLICT";
@@ -311,7 +312,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     stages[4]=stage(STAGE_NAMES[4],0,false,"WAITING · context and swing-break confirmation are required.","M1");
     stages[5]=stage(STAGE_NAMES[5],0,false,"WAITING · no trade plan while H4/D1 context conflicts.","M1");
     const p=calculateProgress(stages);
-    return {symbol,direction:"WAIT",setupDirection:"WAIT",status:"MONITORING",session,mode,reason:contextReason+" · liquidity sweeps remain visible, but no trade is allowed until H4/D1 align.",stages,progress:p.progress,completedStages:p.completedStages,lastPrice:price,lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null,mainLiquidityPools,liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools),liquidityActivity,sweep:observed?{direction:observed.direction,level:observed.sweep.level??observed.pool.price,levelName:observed.pool.label,extreme:observed.sweep.extreme,reclaimClose:observed.sweep.candle.close,time:observed.sweep.candle.time}:null,setupId:stored?.activeSetup?.id||stored?.activeSetupId||null};
+    return {symbol,direction:"WAIT",setupDirection:"WAIT",status:"MONITORING",session,mode,reason:contextReason+" · liquidity sweeps remain visible, but no trade is allowed until H4/D1 align.",stages,progress:p.progress,completedStages:p.completedStages,lastPrice:price,lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null,mainLiquidityPools,liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools),liquidityActivity,spread:Number.isFinite(currentSpread)&&currentSpread>=0?currentSpread:null,sweep:observed?{direction:observed.direction,level:observed.sweep.level??observed.pool.price,levelName:observed.pool.label,extreme:observed.sweep.extreme,reclaimClose:observed.sweep.candle.close,time:observed.sweep.candle.time}:null,setupId:stored?.activeSetup?.id||stored?.activeSetupId||null};
   }
   const mappedSessionHigh = pools.find(p => p.label.startsWith("Session High ·"));
   const mappedSessionLow = pools.find(p => p.label.startsWith("Session Low ·"));
@@ -500,7 +501,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     symbol, direction: plan && !entryWindowExpired ? direction : "WAIT", setupDirection: direction, setupId, status: entryWindowExpired ? "ENTRY WINDOW PASSED" : plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible: alertEligible && !entryWindowExpired, stages, planReady: !!plan && !entryWindowExpired, plan: entryWindowExpired ? null : plan, entryWindowExpired,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
-    mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity,
+    mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity, spread:Number.isFinite(currentSpread)&&currentSpread>=0?currentSpread:null,
     sweep: confirmedSweep ? { direction, level: confirmedSweep.level??chosen.price, levelName:chosen.label, extreme: confirmedSweep.extreme, reclaimClose:confirmedSweep.candle.close, time: confirmedSweep.candle.time } : null,
     entryZone, reason: entryWindowExpired ? "Entry window passed · price has already retraced and continued. No late entry; scanning for fresh liquidity." : contextReason, setup, startDistance, pool: chosen
   };
