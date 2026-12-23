@@ -34,6 +34,7 @@ jobs:
           grep -q 'Asian: "MONITOR"' scanner-engine.js
           grep -q 'result.tradeMonitor.status==="TAKE PROFIT REACHED"' worker.js
           grep -q 'TRADE CLOSED · ' worker.js
+          grep -q 'isTerminalTrade' worker.js
           ! grep -Eq 'stretcher-engine|stretcherTab' worker.js
           grep -q 'BLACK + SIGNAL RED' worker.js
           node -e "const fs=require('fs'),w=fs.readFileSync('worker.js','utf8');for(const s of ['/api/home','/api/manifest.webmanifest','BLACK + SIGNAL RED'])if(!w.includes(s))throw Error('Missing active red app route: '+s);console.log('Active red app routes are present')"
