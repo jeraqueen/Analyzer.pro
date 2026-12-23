@@ -476,9 +476,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const tpOk = !!target && reward > 0, rrOk = rr >= profile.minRR;
     const score = 0.40 * (confirmCandle ? 1 : 0) + 0.20 * (slOk ? 1 : 0) + 0.20 * (tpOk ? 1 : 0) + 0.20 * (rrOk ? 1 : 0);
     const valid = !!confirmCandle && slOk && tpOk && rrOk && rangeQualityOk;
+    // Never display 100% until every trade-validation condition is true.
+    const validationProgress = valid ? 1 : Math.min(0.99, score);
     stages[5] = prior.lockedStages?.[5]?.confirmed
       ? { ...prior.lockedStages[5] }
-      : stage(STAGE_NAMES[5], Math.max(0.01,score), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
+      : stage(STAGE_NAMES[5], Math.max(0.01,validationProgress), valid, "M1 confirmation " + (confirmCandle ? "yes" : "no") + " · SL " + (slOk ? "valid" : "invalid") + " · TP " + (tpOk ? "valid" : "missing") + " · RR " + rr.toFixed(2) + " (minimum " + profile.minRR.toFixed(2) + ")" + (rangeQualityOk ? "" : " · session range below minimum ATR filter"), "M1");
     if (valid && !prior.lockedStages?.[5]?.confirmed) plan = { direction, entry: price, stopLoss: stop, takeProfit: target.price, riskReward: rr, sizeMultiplier: profile.sizeMultiplier, orderType: "LIMIT" };
   } else stages[5] = stage(STAGE_NAMES[5], 0, false, stages[4].status === "EXPIRED" ? "WAITING · the entry window has passed; no late entry. Scanning for fresh liquidity." : monitorOnly ? "MONITOR ONLY · dead zone; M1 trade validation and entries resume in an active session." : "WAITING · entry-zone retracement not confirmed.", "M1");
   const zoneInvalidated = String(stages[4]?.detail||"").includes("INVALIDATED"), sweepWasInvalidated = String(stages[2]?.detail||"").includes("INVALIDATED");
