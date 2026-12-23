@@ -143,7 +143,7 @@ function makePools(d, price, now) {
     const sessionStart=session.bars[0].time;
     const tf=m15.length?"M15":"M5";
     add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),sessionStart,tf,2);
-    pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;
+    pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;pools.at(-1).sessionDay=session.day;pools.at(-1).sessionStartHour=session.start;pools.at(-1).sessionEndHour=session.end;
     add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),sessionStart,tf,2);
     pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;
   }
@@ -196,7 +196,7 @@ function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, 
 }
 function findLiquiditySweep(bars,pool,direction,atr) {
   if(pool.sessionZone&&Number.isFinite(Number(pool.sessionStart))){
-    const sessionBars=bars.filter(x=>x.time>=Number(pool.sessionStart)&&zonedParts(x.time,pool.sessionZone).day===zonedParts(pool.sessionStart,pool.sessionZone).day);
+    const sessionBars=bars.filter(x=>{const p=zonedParts(x.time,pool.sessionZone);return x.time>=Number(pool.sessionStart)&&p.day===pool.sessionDay&&p.hour>=pool.sessionStartHour&&p.hour<pool.sessionEndHour;});
     let prior=[],latestSweep=null;
     for(const candle of sessionBars){
       if(prior.length){
