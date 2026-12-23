@@ -369,9 +369,16 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     stages[2] = stage(STAGE_NAMES[2], sweepProgress, !!sweep, sweepDetail, "M5");
   }
   const sweepInvalidated = !!sweep && m5.at(-1).time > sweep.candle.time && (direction === "BUY" ? m5.at(-1).close < sweep.extreme : m5.at(-1).close > sweep.extreme);
-  if (sweepInvalidated) stages[2] = { ...stage(STAGE_NAMES[2], 0, false, "INVALIDATED · price closed beyond the sweep extreme and continued.", "M5"), status: "INVALIDATED" };
-  const confirmedSweep = stages[2].confirmed && !sweepInvalidated ? sweep : null;
-  const shift = confirmedSweep ? findShift(m5, confirmedSweep, direction, atr5, profile.displacementATR, price) : null;
+  const preliminaryShift=!sweepInvalidated&&stages[2].confirmed?findShift(m5,sweep,direction,atr5,profile.displacementATR,price):null;
+  const oppositeSide=direction==="BUY"?"HIGH":"LOW",oppositeDirection=direction==="BUY"?"SELL":"BUY";
+  const oppositeSweep=pools.filter(p=>p.side===oppositeSide).map(pool=>({pool,sweep:findLiquiditySweep(m5,pool,oppositeDirection,atr5)}))
+    .filter(x=>x.sweep&&x.sweep.candle.time>sweep?.candle?.time)
+    .sort((a,b)=>b.sweep.candle.time-a.sweep.candle.time)[0]||null;
+  const oppositeSweepCancels=!!oppositeSweep&&(!preliminaryShift?.confirmed||oppositeSweep.sweep.candle.time<preliminaryShift.candle.time);
+  if(sweepInvalidated)stages[2]={...stage(STAGE_NAMES[2],0,false,"INVALIDATED · price closed beyond the sweep extreme and continued.","M5"),status:"INVALIDATED"};
+  else if(oppositeSweepCancels)stages[2]={...stage(STAGE_NAMES[2],0,false,"CANCELLED · opposite sweep of "+oppositeSweep.pool.label+" at "+Number(oppositeSweep.sweep.level??oppositeSweep.pool.price).toPrecision(8)+" occurred before MSS confirmation; this setup is invalidated.","M5"),status:"CANCELLED"};
+  const confirmedSweep=stages[2].confirmed&&!sweepInvalidated&&!oppositeSweepCancels?sweep:null;
+  const shift=confirmedSweep?preliminaryShift:null;
   if (!confirmedSweep) stages[3] = stage(STAGE_NAMES[3], 0, false, "WAITING · liquidity sweep not confirmed.", "M5");
   else if (sameSweepAsPrior && prior.lockedStages?.[3]?.confirmed) stages[3] = { ...prior.lockedStages[3] };
   else {
