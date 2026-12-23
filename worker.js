@@ -878,10 +878,10 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
           const req=new Request("https://internal/api/market-candles?symbol="+encodeURIComponent(symbol)+"&interval="+tf);
           const response=await handleMarketCandles(req),payload=await response.json();
           if(!response.ok||payload.error)throw Error(payload.error||"HTTP "+response.status);
-          const seconds={"1m":60,"5m":300,"15m":900,"1h":3600,"4h":14400,"1d":86400}[tf],bars=sigCandles(payload.bars),closed=bars.filter(c=>c.time+seconds<=now),live=bars.at(-1);return [tf,closed,tf==="1m"&&live&&now-live.time<=90?live.close:null,tf==="1m"&&live&&now-live.time<=90?live.time:null];
+          const seconds={"1m":60,"5m":300,"15m":900,"1h":3600,"4h":14400,"1d":86400}[tf],bars=sigCandles(payload.bars),closed=bars.filter(c=>c.time+seconds<=now),live=bars.at(-1);return [tf,closed,tf==="1m"&&live&&now-live.time<=90?live.close:null,tf==="1m"&&live&&now-live.time<=90?live.time:null,tf==="1m"&&live&&now-live.time<=90?live:null];
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
-      const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
+      const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;candles.liveCandle=loaded.find(x=>x[0]==="1m")?.[4]||null;
       const expiredSetups=Object.values(setups).filter(x=>x&&((x.status==="EXPIRED")||String(x.status||"").includes("ENTRY WINDOW PASSED"))&&x.direction&&x.session).slice(-100);
       const cooldowns=journal.filter(x=>x&&x.poolLabel&&Number(x.createdAt)>0).map(x=>({poolLabel:x.poolLabel,poolPrice:x.poolPrice,setupId:x.setupId,createdAt:x.createdAt}));
       const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
