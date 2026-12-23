@@ -137,6 +137,32 @@ function flattenMainLiquidityPools(groups) {
   }
   return out;
 }
+function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, contextOk, minRR) {
+  const latest=bars.at(-1), approachRadius=Math.max(atr*5,Math.abs(price||1)*0.0002);
+  return (levels||[]).map(level=>{
+    const pool=(pools||[]).find(p=>p.label===level.label&&p.side===level.side);
+    if(!pool) return {...level,status:"UNAVAILABLE",distance:null,setupPotential:false,detail:"This level has not formed from available candles."};
+    const direction=level.side==="LOW"?"BUY":"SELL",distance=Math.abs(price-pool.price);
+    const sweep=findSweep(bars,pool,direction,pool.formedAt||0,atr);
+    const invalid=!!sweep&&!!latest&&latest.time>sweep.candle.time&&(direction==="BUY"?latest.close<sweep.extreme:latest.close>sweep.extreme);
+    const swept=!!sweep&&!invalid;
+    const approaching=!swept&&distance<=approachRadius;
+    const aligned=contextOk&&direction===biasDirection;
+    const targets=(levels||[]).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&
+      (direction==="BUY"?x.price>price:x.price<price));
+    const target=targets.sort((x,y)=>direction==="BUY"?x.price-y.price:y.price-x.price)[0];
+    const risk=swept?Math.abs(pool.price-sweep.extreme):0;
+    const reward=target?Math.abs(target.price-pool.price):0;
+    const rr=risk>0?reward/risk:0;
+    const setupPotential=swept&&aligned&&!!target&&rr>=minRR;
+    let status="NOT REACHED",detail="Price has not approached this liquidity level.";
+    if(invalid){status="SWEEP INVALIDATED";detail="Price continued beyond the sweep extreme; this interaction is no longer valid."}
+    else if(setupPotential){status="SWEPT · SETUP POTENTIAL";detail=direction+" liquidity swept; aligned H4/D1 bias and an opposing target offer estimated "+rr.toFixed(2)+":1. M5 structure shift and M1 entry confirmation are still required."}
+    else if(swept){status="SWEPT · WAIT";detail="Liquidity was swept, but the bias/target/reward conditions do not yet support a setup. Wait for fresh confirmation."}
+    else if(approaching){status="APPROACHING";detail="Price is "+distance.toPrecision(6)+" from this level; monitoring for penetration and a reclaim close."}
+    return {...level,status,distance:Number(distance.toPrecision(8)),setupPotential,setupDirection:direction,estimatedRR:Number(rr.toFixed(2)),detail};
+  });
+}
 function findSweep(bars, pool, direction, fromTime, atr) {
   const relevant = bars.filter(x => x.time >= fromTime);
   let latestSweep = null;
@@ -209,13 +235,14 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const focusedLevels=flattenMainLiquidityPools(mainLiquidityPools).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&Number(x.price)>0).map(x=>({label:x.label,side:x.side,price:Number(x.price)}));
   const pools=allPools.filter(p=>focusedLevels.some(x=>x.label===p.label&&x.side===p.side&&Math.abs(x.price-p.price)<1e-9));
   const mappedCount=focusedLevels.length;
+  const liquidityActivity=buildLiquidityActivity(flattenMainLiquidityPools(mainLiquidityPools),pools,m5,price,atr5,direction,contextOk,profile.minRR);
   const mappedDetail=flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+(x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))?Number(x.price).toPrecision(8):"WAITING")).join(" · ");
   stages[1]=stage(STAGE_NAMES[1],mappedCount/6,mappedCount===6,
     "Six-level liquidity map "+mappedCount+"/6 · "+mappedDetail+" · pre-market: 04:00–09:30 New York time; day range: current New York calendar day.","M5");
   const mappingProgress=calculateProgress(stages);
   if (!contextOk || !stages[1].confirmed || !pools.length || !atr5) {
     const reason=!contextOk ? contextReason+" · waiting for aligned H4/D1 bias; six-level mapping continues." : !stages[1].confirmed ? "Liquidity mapping is incomplete · waiting for all six required levels." : "Waiting for valid M5 ATR.";
-    return { symbol, direction:"WAIT", status:"MONITORING", session, mode, reason, stages, progress:mappingProgress.progress, completedStages:mappingProgress.completedStages, lastPrice:price, lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null, mainLiquidityPools, liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools), setupId:stored?.activeSetup?.id||stored?.activeSetupId||null };
+    return { symbol, direction:"WAIT", status:"MONITORING", session, mode, reason, stages, progress:mappingProgress.progress, completedStages:mappingProgress.completedStages, lastPrice:price, lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null, mainLiquidityPools, liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity, setupId:stored?.activeSetup?.id||stored?.activeSetupId||null };
   }
   const mappedSessionHigh = pools.find(p => p.label === "Day high · DH");
   const mappedSessionLow = pools.find(p => p.label === "Day low · DL");
@@ -247,7 +274,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const startDistance=approachRadius;
   const chosen=poolCandidate?{...poolCandidate,proximity:clamp(1-poolCandidate.distance/approachRadius)}:null;
   if(chosen)chosen.score=0.40*chosen.quality+0.30*chosen.confidence+0.30*chosen.proximity;
-  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools) };
+  if (!chosen) return { symbol, direction: "WAIT", status: "MONITORING", session, mode, reason: "No opposing-side liquidity pool is mapped for the confirmed H4/D1 bias. All mapped pools are listed below.", stages, progress: 16.67, completedStages: 1, lastPrice: price, mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity };
   // Search the full available history since the liquidity pool formed.
   // approachTime is not a valid lower bound: the sweep may have happened
   // before this worker first noticed price approaching the pool.
@@ -435,7 +462,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     symbol, direction: plan && !entryWindowExpired ? direction : "WAIT", setupDirection: direction, setupId, status: entryWindowExpired ? "ENTRY WINDOW PASSED" : plan ? "ENTRY READY" : "MONITORING",
     session, mode, grade, profile, progress, completedStages, alertEligible: alertEligible && !entryWindowExpired, stages, planReady: !!plan && !entryWindowExpired, plan: entryWindowExpired ? null : plan, entryWindowExpired,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
-    mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools),
+    mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity,
     sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
     entryZone, reason: entryWindowExpired ? "Entry window passed · price has already retraced and continued. No late entry; scanning for fresh liquidity." : contextReason, setup, startDistance, pool: chosen
   };
