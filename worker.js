@@ -1041,8 +1041,10 @@ async function handleStretcherSignals(request) {
         }catch(e){errors[tf]=String(e?.message||e);return [tf,[]]}
       }));
       const data=Object.fromEntries(loaded);
-      if(Object.values(errors).some(Boolean))return {symbol,strategy:"STRETCHER",status:"FEED DELAYED",progress:0,completedStages:0,totalStages:8,stages:[],reason:Object.entries(errors).map(([tf,msg])=>tf+": "+msg).join(" · ")};
-      return evaluateStretcher(symbol,data,now);
+      const result=evaluateStretcher(symbol,data,now);
+      result.feedErrors=errors;
+      if(Object.keys(errors).length)result.reason=result.reason+" · Some timeframes delayed: "+Object.keys(errors).join(", ");
+      return result;
     }));
     results.push(...batch);
   }
