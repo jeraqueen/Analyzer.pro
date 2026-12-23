@@ -234,46 +234,45 @@ function findSweep(bars, pool, direction, fromTime, atr) {
   }
   return latestSweep;
 }
-function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
-  if (!sweep || !atr) return null;
-  // The MSS trigger is the opposing local swing formed before the sweep.
-  const before = bars.filter(x => x.time < sweep.candle.time).slice(-40);
-  if (!before.length) return null;
-  const pivots=confirmedSwings(before,5);
-  const requiredSwing=direction==="BUY"?pivots.high:pivots.low;
+function findShift(bars,sweep,direction,atr,threshold,livePrice=null) {
+  if(!sweep||!atr)return null;
+  const after=bars.filter(x=>x.time>sweep.candle.time),live=Number(livePrice);
+  let candidate=null;
+  for(const candle of after){
+    const history=bars.filter(x=>x.time<candle.time).slice(-60);
+    const pivots=confirmedSwings(history,5),requiredSwing=direction==="BUY"?pivots.high:pivots.low;
+    if(!requiredSwing)continue;
+    const breakLevel=direction==="BUY"?requiredSwing.candle.high:requiredSwing.candle.low;
+    const swingLabel=direction==="BUY"?"SwingHigh":"SwingLow";
+    const closeBeyond=direction==="BUY"?candle.close>breakLevel:candle.close<breakLevel;
+    const displacement=Math.abs(candle.close-candle.open),prior=bars[bars.indexOf(candle)-2];
+    const fvg=prior&&(direction==="BUY"?candle.low>prior.high:candle.high<prior.low);
+    const advance=direction==="BUY"?candle.close-sweep.extreme:sweep.extreme-candle.close;
+    const directionalProgress=clamp(advance/Math.max(atr*2,1e-9));
+    const triggerDistance=Number.isFinite(live)?Math.abs(breakLevel-live):Math.abs(breakLevel-candle.close);
+    const liveBeyond=Number.isFinite(live)&&(direction==="BUY"?live>breakLevel:live<breakLevel);
+    const liveProgress=clamp(1-triggerDistance/Math.max(atr*3,1e-9));
+    const breakProximity=clamp(1-Math.abs(breakLevel-candle.close)/Math.max(atr*5,1e-9));
+    const bodyScore=clamp(displacement/Math.max(atr*Math.max(threshold,0.1),1e-9));
+    const score=Math.min(0.95,0.30*breakProximity+0.25*directionalProgress+0.20*bodyScore+0.10*(fvg?1:0)+0.15*liveProgress);
+    const info={candle,breakLevel,swingLabel,swingCandleTime:requiredSwing.candle.time,
+      fvg:fvg?(direction==="BUY"?{low:prior.high,high:candle.low}:{low:candle.high,high:prior.low}):null,
+      score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,
+      liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
+    candidate=info;
+    if(closeBeyond)return {...info,confirmed:true,swingLevel:breakLevel};
+  }
+  if(candidate)return candidate;
+  const history=bars.filter(x=>x.time<sweep.candle.time).slice(-60);
+  const pivots=confirmedSwings(history,5),requiredSwing=direction==="BUY"?pivots.high:pivots.low;
   if(!requiredSwing)return null;
   const breakLevel=direction==="BUY"?requiredSwing.candle.high:requiredSwing.candle.low;
-  const swingLabel=direction==="BUY"?"SwingHigh":"SwingLow";
-  const after = bars.filter(x => x.time > sweep.candle.time);
-  const live = Number(livePrice);
-  const lastAfter = after.at(-1) || null;
-  const triggerDistance = Number.isFinite(live) ? Math.abs(breakLevel-live) : Math.abs(breakLevel-(bars.at(-1)?.close ?? breakLevel));
-  const liveBeyond = Number.isFinite(live) && (direction === "BUY" ? live > breakLevel : live < breakLevel);
-  const liveProgress = clamp(1-triggerDistance/Math.max(atr*3,1e-9));
-  let candidate = {
-    candle: lastAfter || bars.at(-1), breakLevel, swingLabel, fvg:null,
-    score: Math.min(0.95, liveProgress*0.75), confirmed:false,
-    triggerDistance, livePrice:Number.isFinite(live)?live:null,
-    liveBeyond, closeBeyond:false, displacement:0,
-    requiredDisplacement:atr*Math.max(0.42,threshold*0.82)
-  };
-  for (const c of after) {
-    const displacement = Math.abs(c.close-c.open);
-    const closeBeyond = direction === "BUY" ? c.close > breakLevel : c.close < breakLevel;
-    const prior = bars[bars.indexOf(c)-2];
-    const fvg = prior && (direction === "BUY" ? c.low > prior.high : c.high < prior.low);
-    const advance = direction === "BUY" ? c.close-sweep.extreme : sweep.extreme-c.close;
-    const directionalProgress = clamp(advance/Math.max(atr*2,1e-9));
-    const breakProximity = clamp(1-Math.abs(breakLevel-c.close)/Math.max(atr*5,1e-9));
-    const liveBreakProgress = Number.isFinite(live) ? liveProgress : 0;
-    const bodyScore = clamp(displacement/Math.max(atr*threshold,1e-9));
-    const score = Math.min(0.95,0.30*breakProximity+0.25*directionalProgress+0.20*bodyScore+0.10*(fvg?1:0)+0.15*liveBreakProgress);
-    const info = {candle:c,breakLevel,swingLabel,fvg:fvg?(direction==="BUY"?{low:prior.high,high:c.low}:{low:c.high,high:prior.low}):null,score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
-    // Confirmation requires an M5 candle close through the trigger with displacement.
-    if (closeBeyond) return {...info,confirmed:true,swingCandleTime:requiredSwing.candle.time,swingLevel:breakLevel};
-    candidate = info;
-  }
-  return candidate;
+  const triggerDistance=Number.isFinite(live)?Math.abs(breakLevel-live):Math.abs(breakLevel-(bars.at(-1)?.close??breakLevel));
+  const liveBeyond=Number.isFinite(live)&&(direction==="BUY"?live>breakLevel:live<breakLevel);
+  return {candle:bars.at(-1),breakLevel,swingLabel:direction==="BUY"?"SwingHigh":"SwingLow",
+    swingCandleTime:requiredSwing.candle.time,fvg:null,score:Math.min(0.75,clamp(1-triggerDistance/Math.max(atr*3,1e-9))*0.75),
+    confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond:false,
+    displacement:0,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
 }
 export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(Date.now() / 1000)) {
   const d = data || {}, m1 = d["1m"] || [], m5 = d["5m"] || [], m15 = d["15m"] || [], h4 = d["4h"] || [], d1 = d["1d"] || [];
