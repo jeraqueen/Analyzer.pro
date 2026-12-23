@@ -137,11 +137,11 @@ function makePools(d, price, now) {
       add("Previous Day Low · PDL","LOW",Math.min(...priorBars.map(x=>x.low)),priorBars.at(-1).time+300,"D1",1);
     }
   }
-  const sessionSource=m15.length?m15:m5;
+  const sessionSource=m5.length?m5:m15;
   const session=sessionWindowForNow(sessionSource,now);
   if(session?.bars?.length){
     const sessionStart=session.bars[0].time;
-    const tf=m15.length?"M15":"M5";
+    const tf=m5.length?"M5":"M15";
     add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),sessionStart,tf,2);
     pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;pools.at(-1).sessionDay=session.day;pools.at(-1).sessionStartHour=session.start;pools.at(-1).sessionEndHour=session.end;
     add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),sessionStart,tf,2);
