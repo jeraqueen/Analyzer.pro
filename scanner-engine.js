@@ -51,8 +51,8 @@ const sessionAt = t => {
   const london = zonedParts(t, "Europe/London");
   const newYork = zonedParts(t, "America/New_York");
   const tokyo = zonedParts(t, "Asia/Tokyo");
-  if (london.hour >= 8 && london.hour < 11) return "London";
-  if (newYork.hour >= 8 && newYork.hour < 11) return "New York";
+  if (london.hour >= 8 && london.hour < 17) return "London";
+  if (newYork.hour >= 8 && newYork.hour < 17) return "New York";
   if (tokyo.hour >= 9 && tokyo.hour < 17) return "Asian";
   return "Dead zone";
 };
@@ -370,7 +370,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const reclaimed=lastM5&&(direction==="BUY"?lastM5.close>chosen.price:lastM5.close<chosen.price);
     const sweepProgress=sweep?sweep.score:Math.max(0.01,0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
     const sweepLevelLabel = chosen.label;
-    const sweepLevelPrice = Number(sweep.level??chosen.price);
+    const sweepLevelPrice = Number(sweep?.level??chosen.price);
     const sweepDetail = sweep
       ? "SWEEP CONFIRMED · " + sweepLevelLabel + " at " + sweepLevelPrice.toPrecision(8) +
         " · sweep extreme " + Number(sweep.extreme).toPrecision(8) +
