@@ -184,7 +184,7 @@ function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, 
     const swept=!!sweep&&!invalid,approaching=!swept&&distance<=approachRadius;
     const targets=(levels||[]).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&(direction==="BUY"?x.price>price:x.price<price));
     const target=targets.sort((x,y)=>(x.priority||9)-(y.priority||9)||(direction==="BUY"?x.price-y.price:y.price-x.price))[0];
-    const risk=swept?Math.abs(pool.price-sweep.extreme):0,reward=target?Math.abs(target.price-pool.price):0,rr=risk>0?reward/risk:0;
+    const sweepLevel=Number(sweep?.level??pool.price),risk=swept?Math.abs(sweepLevel-sweep.extreme):0,reward=target?Math.abs(target.price-sweepLevel):0,rr=risk>0?reward/risk:0;
     const setupPotential=swept&&contextOk&&!!target&&rr>=minRR;
     let status="NOT REACHED",detail="Price has not approached this liquidity level.";
     if(invalid){status="SWEEP INVALIDATED";detail="Price closed beyond the sweep extreme; this interaction is invalidated.";}
@@ -400,7 +400,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const persistedShift = prior.shift || null;
   const confirmedShift = stages[3].confirmed ? (shift?.confirmed ? shift : persistedShift) : null;
   let retracement=0,entryZone=null,entryWindowExpired=false;
-  const nextEntryCandle=confirmedShift?m1.find(c=>c.time>=Number(confirmedShift.candle?.time||0)+300):null;
+  const m1ExecutionBars=[...m1,...(d.liveCandle&&Number(d.liveCandle.time)>Number(m1.at(-1)?.time||0)?[d.liveCandle]:[])];
+  const nextEntryCandle=confirmedShift?m1ExecutionBars.find(c=>c.time>=Number(confirmedShift.candle?.time||0)+300):null;
   if(confirmedShift){
     if(!nextEntryCandle){
       stages[4]=stage(STAGE_NAMES[4],0,false,"WAITING · M5 swing break is confirmed; enter only at the OPEN of the immediately following M1 candle. That candle has not arrived yet.","M1");
