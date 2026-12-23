@@ -28,7 +28,12 @@ jobs:
         run: |
           node --check worker.js
           node --check scanner-engine.js
-          grep -q 'Pre-market high · PMH' scanner-engine.js
+          grep -q 'Previous Day High · PDH' scanner-engine.js
+          grep -q 'Session High · ' scanner-engine.js
+          grep -q 'Swing High · SwingHigh' scanner-engine.js
+          grep -q 'findLiquiditySweep' scanner-engine.js
+          grep -q 'Next-Candle Entry (M1)' scanner-engine.js
+          grep -q '0.0005' scanner-engine.js
           grep -q 'mappedCount===6' scanner-engine.js
           grep -q 'contextProgress = contextOk ? 1' scanner-engine.js
           grep -q 'monitorOnly = session === "Dead zone" || session === "Asian"' scanner-engine.js
