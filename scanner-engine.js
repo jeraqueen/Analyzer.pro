@@ -143,7 +143,9 @@ function makePools(d, price, now) {
     const sessionStart=session.bars[0].time;
     const tf=m15.length?"M15":"M5";
     add("Session High · "+session.name+" · SessionHigh","HIGH",Math.max(...session.bars.map(x=>x.high)),sessionStart,tf,2);
+    pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;
     add("Session Low · "+session.name+" · SessionLow","LOW",Math.min(...session.bars.map(x=>x.low)),sessionStart,tf,2);
+    pools.at(-1).sessionZone=session.zone;pools.at(-1).sessionStart=sessionStart;
   }
   const swings=confirmedSwings(m5,5);
   if(swings.high)add("Swing High · SwingHigh","HIGH",swings.high.candle.high,swings.high.confirmedAt,"M5",3);
@@ -177,7 +179,7 @@ function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, 
     const pool=(pools||[]).find(p=>p.label===level.label&&p.side===level.side);
     if(!pool)return {...level,status:"UNAVAILABLE",distance:null,setupPotential:false,detail:"This level has not formed from available candles."};
     const direction=level.side==="LOW"?"BUY":"SELL",distance=Math.abs(price-pool.price);
-    const sweep=findSweep(bars,pool,direction,pool.formedAt||0,atr);
+    const sweep=findLiquiditySweep(bars,pool,direction,atr);
     const invalid=!!sweep&&!!latest&&latest.time>sweep.candle.time&&(direction==="BUY"?latest.close<sweep.extreme:latest.close>sweep.extreme);
     const swept=!!sweep&&!invalid,approaching=!swept&&distance<=approachRadius;
     const targets=(levels||[]).filter(x=>x.price!==null&&x.price!==undefined&&Number.isFinite(Number(x.price))&&(direction==="BUY"?x.price>price:x.price<price));
@@ -186,11 +188,34 @@ function buildLiquidityActivity(levels, pools, bars, price, atr, biasDirection, 
     const setupPotential=swept&&contextOk&&!!target&&rr>=minRR;
     let status="NOT REACHED",detail="Price has not approached this liquidity level.";
     if(invalid){status="SWEEP INVALIDATED";detail="Price closed beyond the sweep extreme; this interaction is invalidated.";}
-    else if(setupPotential){status="SWEPT · SETUP POTENTIAL";detail=direction+" sweep of "+level.label+"; estimated opposing-liquidity reward "+rr.toFixed(2)+":1. Swing-break confirmation is still required.";}
-    else if(swept){status="SWEPT · WAIT";detail=direction+" sweep of "+level.label+" confirmed; waiting for the required swing break and valid opposing target.";}
+    else if(setupPotential){status="SWEPT · SETUP POTENTIAL";detail=direction+" sweep of "+level.label+" at "+Number(sweep.level??pool.price).toPrecision(8)+" · extreme "+Number(sweep.extreme).toPrecision(8)+" · reclaim close "+Number(sweep.candle.close).toPrecision(8)+" · estimated opposing-liquidity reward "+rr.toFixed(2)+":1. Swing-break confirmation is still required.";}
+    else if(swept){status="SWEPT · WAIT";detail=direction+" sweep of "+level.label+" at "+Number(sweep.level??pool.price).toPrecision(8)+" · extreme "+Number(sweep.extreme).toPrecision(8)+" · reclaim close "+Number(sweep.candle.close).toPrecision(8)+"; waiting for the required swing break."}
     else if(approaching){status="APPROACHING";detail="Price is approaching "+level.label+"; waiting for a wick through the level and a close back inside.";}
     return {...level,status,distance:Number(distance.toPrecision(8)),setupPotential,setupDirection:direction,estimatedRR:Number(rr.toFixed(2)),detail};
   });
+}
+function findLiquiditySweep(bars,pool,direction,atr) {
+  if(pool.sessionZone&&Number.isFinite(Number(pool.sessionStart))){
+    const sessionBars=bars.filter(x=>x.time>=Number(pool.sessionStart)&&zonedParts(x.time,pool.sessionZone).day===zonedParts(pool.sessionStart,pool.sessionZone).day);
+    let prior=[],latestSweep=null;
+    for(const candle of sessionBars){
+      if(prior.length){
+        const level=direction==="BUY"?Math.min(...prior.map(x=>x.low)):Math.max(...prior.map(x=>x.high));
+        const penetrated=direction==="BUY"?candle.low<level:candle.high>level;
+        const reclaimed=direction==="BUY"?candle.close>level:candle.close<level;
+        if(penetrated&&reclaimed){
+          const extreme=direction==="BUY"?candle.low:candle.high;
+          const body=Math.abs(candle.close-candle.open),wick=direction==="BUY"?Math.min(candle.open,candle.close)-candle.low:candle.high-Math.max(candle.open,candle.close);
+          const penetration=Math.abs(extreme-level),rejection=Math.abs(candle.close-level);
+          const score=0.35*clamp(penetration/Math.max(atr*0.5,1e-9))+0.45*clamp(rejection/Math.max(atr*0.35,1e-9))+0.20*clamp(wick/Math.max(body+wick,1e-9));
+          latestSweep={candle,level,extreme,score};
+        }
+      }
+      prior.push(candle);
+    }
+    return latestSweep;
+  }
+  return findSweep(bars,pool,direction,pool.formedAt||0,atr);
 }
 function findSweep(bars, pool, direction, fromTime, atr) {
   const relevant = bars.filter(x => x.time >= fromTime);
@@ -204,7 +229,7 @@ function findSweep(bars, pool, direction, fromTime, atr) {
       const rej = clamp((direction === "BUY" ? c.close - pool.price : pool.price - c.close) / Math.max(atr * 0.35, 1e-9));
       const disp = clamp(body / Math.max(atr * 0.8, 1e-9));
       const wickRatio = clamp(wick / Math.max(body + wick, 1e-9));
-      latestSweep = { candle: c, extreme: direction === "BUY" ? c.low : c.high, score: 0.30 * pen + 0.40 * rej + 0.20 * disp + 0.10 * wickRatio };
+      latestSweep = { candle: c, level:pool.price, extreme: direction === "BUY" ? c.low : c.high, score: 0.30 * pen + 0.40 * rej + 0.20 * disp + 0.10 * wickRatio };
     }
   }
   return latestSweep;
@@ -310,12 +335,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   // Search the full available history since the liquidity pool formed.
   // approachTime is not a valid lower bound: the sweep may have happened
   // before this worker first noticed price approaching the pool.
-  const sweepCandidates=eligible.map(pool=>({pool,sweep:findSweep(m5,pool,direction,pool.formedAt||0,atr5)}))
+  const sweepCandidates=eligible.map(pool=>({pool,sweep:findLiquiditySweep(m5,pool,direction,atr5)}))
     .filter(x=>x.sweep)
     .sort((a,b)=>(a.pool.priority||9)-(b.pool.priority||9)||b.sweep.candle.time-a.sweep.candle.time);
   const activeSweep=sweepCandidates[0]||null;
-  if(activeSweep)chosen={...activeSweep.pool,proximity:clamp(1-activeSweep.pool.distance/approachRadius)};
-  const detectedSweep = activeSweep?.sweep || findSweep(m5, chosen, direction, chosen.formedAt || 0, atr5);
+  if(activeSweep)chosen={...activeSweep.pool,price:Number(activeSweep.sweep.level??activeSweep.pool.price),proximity:clamp(1-activeSweep.pool.distance/approachRadius)};
+  const detectedSweep = activeSweep?.sweep || findLiquiditySweep(m5, chosen, direction, atr5);
   const persistedSweep = prior.sweepTime && prior.poolLabel===chosen.label && Math.abs(Number(prior.poolPrice)-chosen.price)<Math.max(Math.abs(chosen.price)*1e-8,1e-9) ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
   const sweep = persistedSweep || detectedSweep;
   stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · "),"M5");
@@ -331,7 +356,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const reclaimed=lastM5&&(direction==="BUY"?lastM5.close>chosen.price:lastM5.close<chosen.price);
     const sweepProgress=sweep?sweep.score:Math.max(0.01,0.30*approachProgress+0.50*penetrationProgress+0.20*(reclaimed?1:0));
     const sweepLevelLabel = chosen.label;
-    const sweepLevelPrice = Number(chosen.price);
+    const sweepLevelPrice = Number(sweep.level??chosen.price);
     const sweepDetail = sweep
       ? "SWEEP CONFIRMED · " + sweepLevelLabel + " at " + sweepLevelPrice.toPrecision(8) +
         " · sweep extreme " + Number(sweep.extreme).toPrecision(8) +
@@ -453,7 +478,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     session, mode, grade, profile, progress, completedStages, alertEligible: alertEligible && !entryWindowExpired, stages, planReady: !!plan && !entryWindowExpired, plan: entryWindowExpired ? null : plan, entryWindowExpired,
     lastPrice: price, lastCandleTime: new Date(latest.time * 1000).toISOString(),
     mainLiquidityPools, liquidityLevels: flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity,
-    sweep: confirmedSweep ? { direction, level: chosen.price, extreme: confirmedSweep.extreme, time: confirmedSweep.candle.time } : null,
+    sweep: confirmedSweep ? { direction, level: confirmedSweep.level??chosen.price, levelName:chosen.label, extreme: confirmedSweep.extreme, reclaimClose:confirmedSweep.candle.close, time: confirmedSweep.candle.time } : null,
     entryZone, reason: entryWindowExpired ? "Entry window passed · price has already retraced and continued. No late entry; scanning for fresh liquidity." : contextReason, setup, startDistance, pool: chosen
   };
 }
