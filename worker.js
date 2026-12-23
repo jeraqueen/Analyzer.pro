@@ -476,12 +476,12 @@ async function handleChat(request, env) {
     if(payload.includeChart===true&&marketContext?.ok){
       const oneMinute=marketContext.timeframes.find(x=>x.interval==="1m");
       const rawLevelsInput=Array.isArray(suppliedSnapshot?.liquidityLevels)?suppliedSnapshot.liquidityLevels:[];
-       const allowedLiquidityLabel=/^(Previous day (high|low) · PD[HL]|Equal (highs|lows) · (H1|M15|M5|M1) EQ[HL]|Session (high|low) · (Asian|London|New York))$/i;
+       const allowedLiquidityLabel=/^(Previous Day (High|Low) · PD[HL]|Session (High|Low) · (Asia|London|New York) · Session(High|Low)|Swing (High|Low) · Swing(High|Low))$/i;
        const rawLevels=rawLevelsInput.filter(x=>x&&allowedLiquidityLabel.test(String(x.label||""))&&["HIGH","LOW"].includes(String(x.side||"").toUpperCase())&&Number.isFinite(Number(x.price))&&Number(x.price)>0)
          .filter((x,i,a)=>a.findIndex(y=>String(y.side).toUpperCase()===String(x.side).toUpperCase()&&Math.abs(Number(y.price)-Number(x.price))<1e-9)===i).slice(0,6);
        const rawPool=suppliedSnapshot?.pool&&typeof suppliedSnapshot.pool==="object"?suppliedSnapshot.pool:null;
        const setup=suppliedSnapshot?.setup&&typeof suppliedSnapshot.setup==="object"?suppliedSnapshot.setup:{};
-       const poolPrice=Number(rawPool?.price??setup.poolPrice);
+       const poolPrice=Number(suppliedSnapshot?.sweep?.level??rawPool?.price??setup.poolPrice);
        const poolSide=String(rawPool?.side||(String(setup.direction||"").toUpperCase()==="BUY"?"LOW":String(setup.direction||"").toUpperCase()==="SELL"?"HIGH":"")).toUpperCase();
        const matchedActivePool=rawLevels.find(x=>String(x.side).toUpperCase()===poolSide&&Math.abs(Number(x.price)-poolPrice)<=Math.max(Math.abs(poolPrice)*1e-8,1e-9));
        const activeLiquidity=matchedActivePool?{label:String(matchedActivePool.label).slice(0,80),side:String(matchedActivePool.side),price:Number(matchedActivePool.price),zoneLow:Number.isFinite(Number(rawPool?.zoneLow))?Number(rawPool.zoneLow):null,zoneHigh:Number.isFinite(Number(rawPool?.zoneHigh))?Number(rawPool.zoneHigh):null}:null;
@@ -525,7 +525,7 @@ async function handleChat(request, env) {
       const previewStructureReady=!!structure&&(structure.confirmed||stageFiveReached);
       const finalPreviewTarget=target?Number(target.price):NaN,previewRR=previewRisk>0?Math.abs(finalPreviewTarget-previewEntry)/previewRisk:0;
       const previewTargets=Number.isFinite(finalPreviewTarget)&&previewRisk>0?[0.30,0.60,1.00].map((fraction,i)=>({label:"TP"+(i+1)+" · "+Math.round(fraction*100)+"% of planned reward",price:previewEntry+(finalPreviewTarget-previewEntry)*fraction,riskReward:previewRR*fraction,progressFraction:fraction})):[];
-      const stageFourPreview=previewStructureReady&&rawSweep&&target&&previewRisk>0&&(direction==="BUY"?previewStop<previewEntry&&finalPreviewTarget>previewEntry:finalPreviewTarget<previewEntry&&previewStop>previewEntry)?{direction,entry:previewEntry,entryZone:zone,stopLoss:previewStop,takeProfit:finalPreviewTarget,targets:previewTargets,riskReward:previewRR,confirmed:false,label:stageFiveReached?"STAGE 5 M5 RETRACEMENT · PROJECTED PLAN · AWAITING STAGE 6 M1 VALIDATION":"STAGE 4 STRUCTURE · PROJECTED LEVELS ONLY · NOT ENTRY CONFIRMED"}:null;
+      const stageFourPreview=cleanPlan?{...cleanPlan,confirmed:true,label:"VALIDATED · NEXT-CANDLE ENTRY PLAN"}:null;
       chart=bars.length?{symbol:requestedSymbol,fetchedAt:marketContext.fetchedAt,candleSource:oneMinute?.source||"Unknown",latestCandleTime:oneMinute?.latestCandleTime||null,bars,activeLiquidity,referenceLevels,liquidityLevels:referenceLevels,sweep:rawSweep,structure,stages:Array.isArray(suppliedSnapshot?.stages)?suppliedSnapshot.stages.map(s=>({confirmed:!!s?.confirmed})):[],stageFourPreview,targetLiquidity:(liquidityTarget||target)?{label:String((liquidityTarget||target).label||"Next opposing liquidity"),side:String((liquidityTarget||target).side||"").toUpperCase(),price:Number((liquidityTarget||target).price)}:null,entryZone:setup.entryZone&&Number.isFinite(Number(setup.entryZone.low))&&Number.isFinite(Number(setup.entryZone.high))?{low:Number(setup.entryZone.low),high:Number(setup.entryZone.high),source:String(setup.entryZone.source||"M5 entry zone")}:null,minRR,plan:cleanPlan}:null;
     }
     return json({text:answer,model,provider:"Google Gemini",chart},200);
