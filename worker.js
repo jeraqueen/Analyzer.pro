@@ -883,7 +883,9 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;
       const expiredSetups=Object.values(setups).filter(x=>x&&((x.status==="EXPIRED")||String(x.status||"").includes("ENTRY WINDOW PASSED"))&&x.direction&&x.session).slice(-100);
-      let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups},now);
+      const cooldowns=journal.filter(x=>x&&x.poolLabel&&Number(x.createdAt)>0).map(x=>({poolLabel:x.poolLabel,poolPrice:x.poolPrice,setupId:x.setupId,createdAt:x.createdAt}));
+      const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
+      let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,cooldowns,openTradeSetupIds,riskPercent:1},now);
       // When an entry window expires, archive that exact pool immediately and
       // rescan this same market against fresh liquidity in the same Worker pass.
       // Do not let the expired setup occupy a ranked opportunity slot.
@@ -979,7 +981,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         setups[id]={...old,...result.setup,plan:result.entryWindowExpired?(expiredOpen?(old.plan||journal.find(x=>x.setupId===id&&x.status==="OPEN")?.plan||null):null):(result.plan||old.plan||null),planReady:result.entryWindowExpired?false:result.setup.planReady,status:result.entryWindowExpired?(expiredOpen?"TRADE MONITORING · ENTRY WINDOW PASSED":"EXPIRED"):(result.setup.status||old.status),history:old.history||[],lockedStages};
         if(result.entryWindowExpired&&!expiredOpen){
           const history=setups[id].history||[],last=history.at(-1);
-          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The M5 retracement zone was touched and price continued beyond it. No late entry.",at:now});
+          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The immediate next M1 candle entry window passed. No late entry; wait for a fresh liquidity sweep.",at:now});
           setups[id].history=history;delete setups.__active;
           if(!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,status:"EXPIRED",createdAt:now,closedAt:now,expiredAt:now});
         }else setups.__active=id;
@@ -1004,7 +1006,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         result.plan=savedPlan;
         if(result.setup)result.setup.plan=savedPlan;
         if(setups[journalId])setups[journalId].plan=savedPlan;
-        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
+        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,poolLabel:result.setup?.poolLabel||null,poolPrice:result.setup?.poolPrice??null,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
       if(journalRecord&&journalRecord.status==="OPEN"){
