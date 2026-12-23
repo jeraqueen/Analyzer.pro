@@ -2,9 +2,9 @@ const STAGE_NAMES = [
   "Context",
   "Six Liquidity Levels",
   "Liquidity Sweep",
-  "Structure Shift (M5)",
-  "Entry Zone Retracement",
-  "Trade Validation (M1)"
+  "Swing Break Confirmation (M5)",
+  "Next-Candle Entry (M1)",
+  "Risk & Execution Validation"
 ];
 const DEFAULT_MODES = { Asian: "MONITOR", London: "LIVE", "New York": "LIVE" };
 const PROFILE = {
@@ -214,7 +214,10 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
   // The MSS trigger is the opposing local swing formed before the sweep.
   const before = bars.filter(x => x.time < sweep.candle.time).slice(-8);
   if (!before.length) return null;
-  const breakLevel = direction === "BUY" ? Math.max(...before.map(x => x.high)) : Math.min(...before.map(x => x.low));
+  const pivots=confirmedSwings(before,5);
+  const requiredSwing=direction==="BUY"?pivots.high:pivots.low;
+  if(!requiredSwing)return null;
+  const breakLevel=direction==="BUY"?requiredSwing.candle.high:requiredSwing.candle.low;
   const after = bars.filter(x => x.time > sweep.candle.time);
   const live = Number(livePrice);
   const lastAfter = after.at(-1) || null;
@@ -241,7 +244,7 @@ function findShift(bars, sweep, direction, atr, threshold, livePrice=null) {
     const score = Math.min(0.95,0.30*breakProximity+0.25*directionalProgress+0.20*bodyScore+0.10*(fvg?1:0)+0.15*liveBreakProgress);
     const info = {candle:c,breakLevel,fvg:fvg?(direction==="BUY"?{low:prior.high,high:c.low}:{low:c.high,high:prior.low}):null,score,confirmed:false,triggerDistance,livePrice:Number.isFinite(live)?live:null,liveBeyond,closeBeyond,displacement,requiredDisplacement:atr*Math.max(0.42,threshold*0.82)};
     // Confirmation requires an M5 candle close through the trigger with displacement.
-    if (closeBeyond && displacement >= info.requiredDisplacement) return {...info,confirmed:true};
+    if (closeBeyond) return {...info,confirmed:true,swingCandleTime:requiredSwing.candle.time,swingLevel:breakLevel};
     candidate = info;
   }
   return candidate;
@@ -273,8 +276,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const reason=!contextOk ? contextReason+" · waiting for aligned H4/D1 bias; six-level mapping continues." : !stages[1].confirmed ? "Liquidity mapping is incomplete · waiting for all six required levels." : "Waiting for valid M5 ATR.";
     return { symbol, direction:"WAIT", status:"MONITORING", session, mode, reason, stages, progress:mappingProgress.progress, completedStages:mappingProgress.completedStages, lastPrice:price, lastCandleTime:latest?.time?new Date(latest.time*1000).toISOString():null, mainLiquidityPools, liquidityLevels:flattenMainLiquidityPools(mainLiquidityPools), liquidityActivity, setupId:stored?.activeSetup?.id||stored?.activeSetupId||null };
   }
-  const mappedSessionHigh = pools.find(p => p.label === "Day high · DH");
-  const mappedSessionLow = pools.find(p => p.label === "Day low · DL");
+  const mappedSessionHigh = pools.find(p => p.label.startsWith("Session High ·"));
+  const mappedSessionLow = pools.find(p => p.label.startsWith("Session Low ·"));
   const rangeBars = m15.slice(-20);
   const mappedSessionWidth = mappedSessionHigh && mappedSessionLow ? mappedSessionHigh.price-mappedSessionLow.price : 0;
   const rangeWidth = mappedSessionWidth > 0 ? mappedSessionWidth : (rangeBars.length ? Math.max(...rangeBars.map(x=>x.high))-Math.min(...rangeBars.map(x=>x.low)) : 0);
@@ -294,7 +297,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
     const quality=clamp(p.quality*(1+Math.min(0.5,(p.touches-1)*0.12)));
     const confidence=clamp(p.touches>=2?1:0.65);
     return {...p,distance,quality,confidence,baseScore:0.40*quality+0.30*confidence};
-  }).sort((a,b)=>a.distance-b.distance||b.baseScore-a.baseScore);
+  }).sort((a,b)=>(a.priority||9)-(b.priority||9)||a.distance-b.distance||b.baseScore-a.baseScore);
   // Lock the first selected liquidity pool to this setup. A later, nearer pool
   // belongs to a new setup and must not move this setup's stage history backwards.
   const lockedPool=prior.poolPrice>0&&prior.direction===direction&&prior.session===session ? storedPoolMatch : null;
@@ -307,7 +310,12 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   // Search the full available history since the liquidity pool formed.
   // approachTime is not a valid lower bound: the sweep may have happened
   // before this worker first noticed price approaching the pool.
-  const detectedSweep = findSweep(m5, chosen, direction, chosen.formedAt || 0, atr5);
+  const sweepCandidates=eligible.map(pool=>({pool,sweep:findSweep(m5,pool,direction,pool.formedAt||0,atr5)}))
+    .filter(x=>x.sweep)
+    .sort((a,b)=>(a.pool.priority||9)-(b.pool.priority||9)||b.sweep.candle.time-a.sweep.candle.time);
+  const activeSweep=sweepCandidates[0]||null;
+  if(activeSweep)chosen={...activeSweep.pool,proximity:clamp(1-activeSweep.pool.distance/approachRadius)};
+  const detectedSweep = activeSweep?.sweep || findSweep(m5, chosen, direction, chosen.formedAt || 0, atr5);
   const persistedSweep = prior.sweepTime ? (m5.find(c=>c.time===prior.sweepTime) ? {candle:m5.find(c=>c.time===prior.sweepTime),extreme:prior.sweepExtreme,score:1} : {candle:{time:prior.sweepTime,close:direction==="BUY"?chosen.price+atr5*0.01:chosen.price-atr5*0.01},extreme:prior.sweepExtreme,score:1}) : null;
   const sweep = persistedSweep || detectedSweep;
   stages[1] = stage(STAGE_NAMES[1],1,true,"CONFIRMED · all six liquidity levels mapped: "+flattenMainLiquidityPools(mainLiquidityPools).map(x=>x.label+" "+Number(x.price).toPrecision(8)).join(" · "),"M5");
