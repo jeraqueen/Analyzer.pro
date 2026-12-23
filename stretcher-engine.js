@@ -64,9 +64,10 @@ function openingRange(m15,day,now){
   const c=(m15||[]).find(x=>{const p=nyParts(x.time);return p.day===day&&p.hour===9&&p.minute===30&&x.time+900<=now});
   return c?{high:c.high,low:c.low,openTime:c.time,closeTime:c.time+900}:null;
 }
-function confirmationM1(m1,dir){
-  if(!m1||m1.length<5)return null;
-  const c=m1.at(-1),prior=m1.slice(-5,-1);
+function confirmationM1(m1,dir,afterTime=0){
+  const eligible=(m1||[]).filter(c=>c.time>=afterTime);
+  if(eligible.length<5)return null;
+  const c=eligible.at(-1),prior=eligible.slice(-5,-1);
   const threshold=dir==="BUY"?Math.max(...prior.map(x=>x.high)):Math.min(...prior.map(x=>x.low));
   const confirmed=dir==="BUY"?c.close>c.open&&c.close>threshold:c.close<c.open&&c.close<threshold;
   return {candle:c,threshold,confirmed};
@@ -79,8 +80,8 @@ export function evaluateStretcher(symbol,data,now=Math.floor(Date.now()/1000)){
   stages[1]=stage("Liquidity Formation",range?1:0,!!range,range?"First completed H4 candle of the New York trading day marked. High "+range.high+" · Low "+range.low+".":"Waiting for the first H4 candle of the New York trading day to close.","H4",range);
   let retest30=null,retest15=null,firstBreak=null,direction=null;
   if(range&&stages[0].confirmed){
-    retest15=breakRetest(m15,range.high,range.low,"M15");
-    retest30=breakRetest(m30,range.high,range.low,"M30");
+    retest15=breakRetest(m15.filter(c=>c.time>=range.closeTime),range.high,range.low,"M15");
+    retest30=breakRetest(m30.filter(c=>c.time>=range.closeTime),range.high,range.low,"M30");
     if(retest15&&retest30&&retest15.direction===retest30.direction){
       direction=retest15.direction;firstBreak={direction,level:retest15.level,retets15:retest15,retest30};
     }
@@ -95,9 +96,9 @@ export function evaluateStretcher(symbol,data,now=Math.floor(Date.now()/1000)){
   stages[4]=stage("Profit Liquidity Targets",stage5ok?1:pd&&pre?Math.min(.9,clock.minutes/555):0,stage5ok,stage5ok?"PDH, PDL, pre-market high and low locked at 09:15 New York time.":"Waiting for 09:15 New York time and complete previous-day/pre-market liquidity levels.","M5 + D1",stage5levels);
   const opening=openingRange(m15,day,now),stage6ok=!!(stage5ok&&opening);
   stages[5]=stage("New York Opening Liquidity",stage6ok?1:clock.minutes>=585?0.6:clock.minutes>=570?0.3:0,stage6ok,stage6ok?"First New York 15-minute candle (09:30–09:45 ET) closed. High "+opening.high+" · Low "+opening.low+".":"Waiting for the New York 09:30–09:45 opening 15-minute candle to close.","M15",opening);
-  const second=stage6ok?breakRetest(m5,opening.high,opening.low,"M5"):null,stage7ok=!!(stage6ok&&second&&second.direction===direction);
+  const second=stage6ok?breakRetest(m5.filter(c=>c.time>=opening.closeTime),opening.high,opening.low,"M5"):null,stage7ok=!!(stage6ok&&second&&second.direction===direction);
   stages[6]=stage("Second Break and Retest",stage7ok?1:stage6ok?(second?.direction?0.65:0):0,stage7ok,stage7ok?"M5 break and retest confirmed in the same direction as the earlier H4-range setup.":stage6ok?"Waiting for a 5-minute break and retest of the New York opening range in the established direction.":"Waiting for the New York opening range.","M5",second?{direction:second.direction,level:second.level}:null);
-  const confirm=stage7ok?confirmationM1(m1,direction):null,stage8ok=!!(stage7ok&&confirm?.confirmed);
+  const confirm=stage7ok?confirmationM1(m1,direction,second.retestCandle.time):null,stage8ok=!!(stage7ok&&confirm?.confirmed);
   const targets=stage5levels?[
     {label:"Previous Day High",price:stage5levels.pdh},
     {label:"Previous Day Low",price:stage5levels.pdl},
