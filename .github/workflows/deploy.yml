@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 jobs:
@@ -46,7 +47,7 @@ jobs:
           node -e "const fs=require('fs'),w=fs.readFileSync('worker.js','utf8');for(const s of ['/api/home','/api/manifest.webmanifest','BLACK + SIGNAL RED'])if(!w.includes(s))throw Error('Missing active red app route: '+s);console.log('Active red app routes are present')"
 
       - name: Deploy Worker and static assets
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true)
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
