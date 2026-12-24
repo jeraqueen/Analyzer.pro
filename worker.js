@@ -327,10 +327,10 @@ function renderGeminiChart(target,chartData){
  if(zone){const y1=y(zone.high),y2=y(zone.low);svg+='<rect x="'+L+'" y="'+Math.min(y1,y2)+'" width="'+(R-L)+'" height="'+Math.max(2,Math.abs(y2-y1))+'" fill="#f3d36b" fill-opacity=".12" stroke="#f3d36b" stroke-dasharray="4 4"/>'}
  if(plan){const en=Number(plan.entry),sl=Number(plan.stopLoss),tp=Number(plan.takeProfit),ye=y(en),ys=y(sl),yt=y(tp);svg+='<rect x="'+(L+Math.round((R-L)*.42))+'" y="'+Math.min(ye,yt)+'" width="'+Math.round((R-L)*.58)+'" height="'+Math.max(2,Math.abs(ye-yt))+'" fill="#168447" fill-opacity=".5" stroke="#48d982" stroke-width="2"/><rect x="'+(L+Math.round((R-L)*.42))+'" y="'+Math.min(ye,ys)+'" width="'+Math.round((R-L)*.58)+'" height="'+Math.max(2,Math.abs(ye-ys))+'" fill="#a51e2b" fill-opacity=".55" stroke="#ff5966" stroke-width="2"/><line x1="'+L+'" y1="'+ye+'" x2="'+R+'" y2="'+ye+'" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 3"/><text x="'+(R-6)+'" y="'+Math.max(T+15,yt-6)+'" text-anchor="end" fill="#b8ffd0" font-size="12" font-weight="bold">TP '+price(tp)+' · 2R</text><text x="'+(R-6)+'" y="'+Math.min(B-5,ys+15)+'" text-anchor="end" fill="#ffc0c4" font-size="12" font-weight="bold">SL '+price(sl)+'</text><text x="'+(R-6)+'" y="'+Math.max(T+14,Math.min(B-7,ye-7))+'" text-anchor="end" fill="#fff" font-size="11" font-weight="bold">ENTRY '+price(en)+'</text>'}
  const direction=plan?plan.direction:"WAIT";
- svg+='<text x="'+L+'" y="28" fill="#fff" font-size="20" font-weight="bold">'+esc(chartData.symbol)+' · '+esc(chartData.diagramTitle||"NEW YORK ORB")+'</text><text x="'+L+'" y="47" fill="#aaa" font-size="11">Actual candles · '+esc(chartData.fetchedAt||"")+'</text><text x="'+R+'" y="28" text-anchor="end" fill="'+(plan?"#75e39b":"#f3d36b")+'" font-size="16" font-weight="bold">'+(plan?"VALIDATED "+direction:"WAIT · SETUP IN PROGRESS")+'</text><text x="'+L+'" y="415" fill="#aaa" font-size="11">Earlier</text><text x="'+R+'" y="415" text-anchor="end" fill="#aaa" font-size="11">Latest</text></svg>';
+ svg+='<text x="'+L+'" y="28" fill="#fff" font-size="20" font-weight="bold">'+esc(chartData.symbol)+' · '+esc(chartData.diagramTitle||"DAILY H4 + NEW YORK BREAKOUT & RETEST")+'</text><text x="'+L+'" y="47" fill="#aaa" font-size="11">Actual candles · '+esc(chartData.fetchedAt||"")+'</text><text x="'+R+'" y="28" text-anchor="end" fill="'+(plan?"#75e39b":"#f3d36b")+'" font-size="16" font-weight="bold">'+(plan?"VALIDATED "+direction:"WAIT · SETUP IN PROGRESS")+'</text><text x="'+L+'" y="415" fill="#aaa" font-size="11">Earlier</text><text x="'+R+'" y="415" text-anchor="end" fill="#aaa" font-size="11">Latest</text></svg>';
  const card=document.createElement("div");card.className="gemini-chart-card";card.innerHTML='<div class="gemini-chart-title">'+esc(chartData.diagramTitle||"LIVE BREAKOUT & RETEST CHART")+'</div>'+svg+'<div class="gemini-chart-legend"><span>— Blue: opening-range high/low</span><span>— Gold: breakout/retest level</span><span>■ Green: take profit</span><span>■ Red: stop loss</span></div><div class="gemini-chart-note">'+(plan?"Validated Breakout & Retest plan · verify live quote and risk before manual execution.":zone?"Retest zone shown from confirmed M5 candles; no validated entry yet.":"Only observed opening-range and candle data are shown. No trade boxes without a validated plan.")+'</div>';
  const openChart=()=>openGeminiChartFullscreen(chartData,card);
- card.setAttribute("role","button");card.setAttribute("tabindex","0");card.setAttribute("aria-label","Open "+chartData.symbol+" ORB chart full screen");card.style.cursor="zoom-in";
+ card.setAttribute("role","button");card.setAttribute("tabindex","0");card.setAttribute("aria-label","Open "+chartData.symbol+" Breakout & Retest chart full screen");card.style.cursor="zoom-in";
  card.addEventListener("click",openChart);card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openChart()}});
  target.appendChild(card);
 }
@@ -504,7 +504,7 @@ async function handleAnalyze(request, env) {
   const eatNow=new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",dateStyle:"medium",timeStyle:"medium"}).format(new Date());
 const prompt = [
     "You are Analyzer Pro's Daily H4 + New York Breakout & Retest analyst. Analyze only uploaded screenshots of " + submitted[0].pair + ".",
-    "Use this exact six-stage sequence: (1) New York opening range: first completed M15 candle from 09:30–09:45 America/New_York; mark its high and low. (2) M5 breakout: require a completed M5 body close above the range high for BUY or below the range low for SELL; wick-only breaks do not count. (3) M5 retest: price returns to the broken boundary and a completed M5 candle closes back on the breakout side. (4) M1 confirmation: after the retest, a completed M1 candle closes in the breakout direction beyond the previous M1 candle high (BUY) or low (SELL). (5) Structural plan: entry at the M1 confirmation close; stop beyond the M5 retest extreme with a small volatility buffer; fixed 2R final target with 1R and 1.5R partial targets. (6) Execution validation: only from 09:30 to 12:00 New York time; if any stage is absent, invalid or late, WAIT.",
+    "Use this exact six-stage sequence: (1) Daily H4 range: combine four completed H1 candles from 00:00–04:00 New York time. H1 breakout: require a completed H1 body close outside the range. H1 retest: require a completed H1 candle to revisit the broken boundary and close back beyond it. Mark previous trading-day high/low and pre-market high/low from 04:00–09:29 New York time. At 09:30, mark the first completed M15 range (09:30–09:45), then require an M5 body close beyond it in the H1 direction. Finally require an M5 retest and close back beyond the boundary; entry is the M5 retest close, structural stop beyond its wick, and TP is the nearest PDH/PDL or pre-market level offering at least 2R. Execute during 09:30–16:00 New York time. If any stage is absent or unclear, WAIT.",
     "For every stage report CONFIRMED, WAIT, or NOT VISIBLE; cite only visible candle evidence, timeframe, price and timestamp. Use New York local time and account for daylight-saving changes. Do not infer missing candles or prices.",
     "Use only the Daily H4 + New York Breakout & Retest strategy. Do not introduce any other trading method.",
     "Do not invent unreadable prices, dates, session boundaries, candle data or confirmations. If any H4 range, H1 breakout/retest, reference levels, NY M15 range, M5 breakout/retest, structural stop, 2R target or New York session condition is missing or unclear, final verdict is WAIT and no trade plan is issued.",
@@ -876,7 +876,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       const expiredOpenForSymbol=journal.some(x=>x&&x.symbol===symbol&&x.status==="OPEN");
       if(result.entryWindowExpired&&!expiredOpenForSymbol&&result.setup){
         const expiredRecord={...result.setup,status:"EXPIRED",expiredAt:now,updatedAt:now,
-          history:[...(result.setup.history||[]),{type:"EXPIRED",reason:"ORB setup archived; waiting for a new New York opening range.",at:now}]};
+          history:[...(result.setup.history||[]),{type:"EXPIRED",reason:"Breakout & Retest setup archived; waiting for a fresh daily H4 range.",at:now}]};
         setups[expiredRecord.id]=expiredRecord;
         delete setups.__active;
         previous=null;
@@ -916,7 +916,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
       const observedSpreadRaw=candles.spread,observedSpread=observedSpreadRaw===null||observedSpreadRaw===undefined||observedSpreadRaw===""?NaN:Number(observedSpreadRaw);result.spread=Number.isFinite(observedSpread)&&observedSpread>=0?{available:true,value:observedSpread,label:"SPREAD: "+observedSpread.toPrecision(6),source:"market quote"}:{available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
       preserveConfirmedStageHistory(result, previous);
-      // Candle history can revisit a completed ORB setup after its trade has closed.
+      // Candle history can revisit a completed Breakout & Retest setup after its trade has closed.
       // Keep that result in Journal, but reset the market to Stage 1 rather than
       // ranking the same completed plan as a new opportunity.
       // A validated open journal trade owns Stage 6 until its saved plan reaches TP3 or SL.
@@ -929,7 +929,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(completedSetup){
         result.stages=(result.stages||[]).map((s,i)=>i===0
           ? {...s,progress:1,confirmed:true,status:"CONFIRMED"}
-          : {...s,progress:0,confirmed:false,status:"WAITING",detail:"WAITING · previous setup already "+completedSetup.status+"; scanning for fresh ORB setup."});
+          : {...s,progress:0,confirmed:false,status:"WAITING",detail:"WAITING · previous setup already "+completedSetup.status+"; scanning for a fresh Breakout & Retest setup."});
         const resetProgress=calculateProgress(result.stages);
         result.progress=resetProgress.progress;
         result.completedStages=resetProgress.completedStages;
