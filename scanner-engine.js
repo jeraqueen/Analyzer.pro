@@ -324,7 +324,11 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   const eligible = pools.filter(p => p.side === side);
   const storedPrior = stored?.activeSetup || {};
   const storedPoolMatch = eligible.find(p => p.label === storedPrior.poolLabel && (p.label.startsWith("Session ") || Math.abs(p.price-Number(storedPrior.poolPrice)) <= Math.max(Math.abs(Number(storedPrior.poolPrice)||1)*1e-8,1e-9)));
-  const prior = storedPoolMatch && storedPrior.direction === direction && storedPrior.session === session ? storedPrior : {};
+  const priorPoolExpired = storedPoolMatch && expiredSetups.some(x =>
+    x.poolLabel === storedPrior.poolLabel && x.direction === direction && x.session === session &&
+    Math.abs(Number(x.poolPrice) - Number(storedPrior.poolPrice)) <= Math.max(Math.abs(Number(storedPrior.poolPrice) || 1) * 1e-8, 1e-9)
+  );
+  const prior = storedPoolMatch && !priorPoolExpired && storedPrior.direction === direction && storedPrior.session === session ? storedPrior : {};
   const expiredSetups = Array.isArray(stored?.expiredSetups) ? stored.expiredSetups.filter(x => x && x.direction === direction && x.session === session) : [];
   const rankedBase = eligible.filter(p => !expiredSetups.some(x => {
     const tolerance = Math.max(atr5 * 0.5, Math.abs(Number(x.poolPrice) || 1) * 0.00005);
@@ -348,7 +352,8 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds = Math.floor(D
   // Search the full available history since the liquidity pool formed.
   // approachTime is not a valid lower bound: the sweep may have happened
   // before this worker first noticed price approaching the pool.
-  const sweepCandidates=eligible.map(pool=>({pool,sweep:findLiquiditySweep(m5,pool,direction,atr5)}))
+  // Exclude expired pools here too; otherwise their historical sweep is rediscovered and re-selected.
+  const sweepCandidates=rankedBase.map(pool=>({pool,sweep:findLiquiditySweep(m5,pool,direction,atr5)}))
     .filter(x=>x.sweep)
     .sort((a,b)=>(a.pool.priority||9)-(b.pool.priority||9)||b.sweep.candle.time-a.sweep.candle.time);
   const activeSweep=sweepCandidates[0]||null;
