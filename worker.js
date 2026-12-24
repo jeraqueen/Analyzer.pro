@@ -875,7 +875,7 @@ function replayNewYorkSession(symbol,candles,nowSeconds){
  if(parts(coverageStart).hour>9||(parts(coverageStart).hour===9&&parts(coverageStart).minute>30))return {status:"INCOMPLETE SESSION HISTORY",reason:"M1 history begins after the 09:30 New York open; a complete session replay cannot be verified.",coverageBars:sessionIndices.length};
  let candidate=null,candidateIndex=-1,lastEval=null;
  for(const i of sessionIndices){
-  const closeTime=m1[i].time+60,p=parts(closeTime);if(p.day!==day||p.hour>16||(p.hour===16&&p.minute>0))continue;
+  const closeTime=m1[i].time+60,p=parts(closeTime);if(p.day!==day||p.hour>=16)continue;
   const snap={"1m":m1.slice(0,i+1),"5m":m5.filter(b=>b.time+300<=closeTime),"15m":m15.filter(b=>b.time+900<=closeTime),"1h":h1.filter(b=>b.time+3600<=closeTime)};
   const evaluated=evaluateSixStage(symbol,snap,{historicalReplay:true},closeTime);lastEval=evaluated;
   if(evaluated.planReady&&evaluated.plan){candidate=evaluated;candidateIndex=i;break}
