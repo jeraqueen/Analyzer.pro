@@ -80,20 +80,27 @@ let journalLiveConnection=null,journalLiveSymbols=[];\nasync function scanAllMar
  if(clientSignalScanBusy)throw Error("A market scan is already running.");
  clientSignalScanBusy=true;
  try {
-  const response=await fetch("/api/signals",{cache:"no-store",signal:AbortSignal.timeout(45000)});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||!Array.isArray(data.results))throw Error(data.error||"Worker scanner unavailable ("+response.status+")");
-  const parts=data.results;
-  const btc=parts.find(x=>x.symbol==="BTCUSD"),btcDirection=btc?.setupDirection;
-  if(btcDirection==="BUY"||btcDirection==="SELL"){
-   for(const alt of parts.filter(x=>false&&["BUY","SELL"].includes(x.setupDirection)&&x.setupDirection!==btcDirection)){
-    const reason="Blocked · "+alt.symbol+" direction conflicts with BTC "+btcDirection+" bias.";
-    alt.btcDirectionBlocked=true;alt.alertEligible=false;alt.planReady=false;alt.plan=null;alt.direction="WAIT";alt.status="BTC DIRECTION BLOCKED";alt.reason=reason;
-    if(alt.stages?.[5]?.confirmed){alt.stages[5]={...alt.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:reason};const done=alt.stages.filter(x=>x.confirmed).length;alt.completedStages=done;alt.progress=Number((done/6*100).toFixed(2));}
-   }
+  // Keep each Worker invocation to one market. A 13-market request exceeded
+  // the Free plan CPU budget even though the candle fetches themselves succeeded.
+  const ids=symbols.map(x=>x.id).filter(Boolean),parts=[];
+  const stageNames=["Daily H4 Opening Range","H1 Breakout Close","H1 Break-and-Retest","Previous-Day & Pre-Market Levels","New York M15 Range + M5 Breakout","M5 Retest → M1 Confirmation · Entry & SL/TP"];
+  for(let offset=0;offset<ids.length;offset+=3){
+   const batch=await Promise.all(ids.slice(offset,offset+3).map(async symbol=>{
+    try{
+     const response=await fetch("/api/signals?symbol="+encodeURIComponent(symbol),{cache:"no-store",signal:AbortSignal.timeout(45000)});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok||!Array.isArray(data.results)||!data.results.length)throw Error(data.error||"Worker scanner unavailable ("+response.status+")");
+     return data.results[0];
+    }catch(error){
+     const message=String(error?.message||error||"Market scan failed").slice(0,350);
+     return {symbol,direction:"WAIT",setupDirection:null,status:"FEED DELAYED",session:"New York",mode:"LIVE",reason:"This market could not be scanned: "+message,progress:0,completedStages:0,feedAvailable:false,feedDiagnostics:{worker:message},stages:stageNames.map(name=>({name,progress:0,confirmed:false,status:"WAITING",detail:"Waiting for a successful per-market Worker scan.",timeframe:""})),planReady:false,plan:null,journalAvailable:false,journalEntries:[],journalCount:0,generatedAt:Math.floor(Date.now()/1000)};
+    }
+   }));
+   parts.push(...batch);
   }
   parts.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0)||(Number(b.completedStages)||0)-(Number(a.completedStages)||0)||(Number(b.stages?.[Math.min(Number(b.completedStages)||0,5)]?.progress)||0)-(Number(a.stages?.[Math.min(Number(a.completedStages)||0,5)]?.progress)||0)||Number(!!b.planReady)-Number(!!a.planReady));
-  clientSignalData={...data,ok:true,provider:data.provider||"Free multi-provider candle scanner",symbols:parts.length,total:parts.length,available:parts.filter(x=>x.status!=="FEED DELAYED").length,generatedAt:data.generatedAt||Math.floor(Date.now()/1000),timestamp:data.timestamp||new Date().toISOString(),results:parts};
+  const generatedAt=Math.floor(Date.now()/1000);
+  clientSignalData={ok:true,provider:"Free multi-provider candle scanner · isolated per-market requests",symbols:parts.length,total:parts.length,available:parts.filter(x=>x.status!=="FEED DELAYED").length,generatedAt,timestamp:new Date(generatedAt*1000).toISOString(),timeframes:["1m","5m","15m","1h"],results:parts};
   return clientSignalData;
  } finally {clientSignalScanBusy=false}
 }
