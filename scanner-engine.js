@@ -51,7 +51,17 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  stages[1]=stage(STAGE_NAMES[1],1,true,(direction==="BUY"?"BULLISH":"BEARISH")+" H1 BREAKOUT · completed H1 candle closed beyond "+fmt(brokenH4)+".","H1");
  const afterBreakH1=postRangeH1.filter(x=>x.time>breakout.time),h1Tol=Math.max(atrOf(h1)*.12,Math.abs(brokenH4)*.00002);
  const h1Retest=afterBreakH1.find(x=>direction==="BUY"?Number(x.low)<=brokenH4+h1Tol&&Number(x.close)>brokenH4:Number(x.high)>=brokenH4-h1Tol&&Number(x.close)<brokenH4)||null;
- if(!h1Retest){stages[2]=stage(STAGE_NAMES[2],Math.abs(Number(price)-brokenH4)<=h1Tol*3 ? 0.5 : 0,false,"WAIT · price must revisit the broken H4 boundary and a completed H1 candle must hold beyond it. Direction remains "+direction+".","H1");lockAfter(stages,3,"LOCKED · H1 retest is not confirmed.");const id=[symbol,day,direction,breakout.time].join("|");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"H1 breakout confirmed; waiting for H1 retest of "+fmt(brokenH4)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,strategy:"BREAK_RETEST",day,direction,rangeHigh,rangeLow,breakoutTime:breakout.time,brokenH4,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}})}
+ if(!h1Retest){
+  // Stage 3 progress is continuous, not a fixed 50% proximity flag.
+  // It advances as live price approaches the broken H4 boundary from the
+  // breakout side; only a completed H1 retest/hold can confirm 100%.
+  const retestDistance=direction==="BUY"?Math.max(0,Number(price)-brokenH4):Math.max(0,brokenH4-Number(price));
+  const retestProgress=clamp(1-retestDistance/Math.max(h1Tol*3,Number.EPSILON),0,0.95);
+  const retestPercent=Math.min(95,Math.round(retestProgress*100));
+  const retestDetail=retestPercent>0
+   ?"RETEST APPROACH · "+retestPercent+"% · live price is "+fmt(Math.abs(Number(price)-brokenH4))+" from the broken H4 boundary. A completed H1 candle must touch/revisit the level and close back beyond it to confirm."
+   :"WAIT · price must approach the broken H4 boundary from the breakout side. A completed H1 candle must revisit the level and hold beyond it to confirm.";
+  stages[2]=stage(STAGE_NAMES[2],retestProgress,false,retestDetail,"H1");lockAfter(stages,3,"LOCKED · H1 retest is not confirmed.");const id=[symbol,day,direction,breakout.time].join("|");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"H1 breakout confirmed; waiting for H1 retest of "+fmt(brokenH4)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,strategy:"BREAK_RETEST",day,direction,rangeHigh,rangeLow,breakoutTime:breakout.time,brokenH4,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}})}
  stages[2]=stage(STAGE_NAMES[2],1,true,"H1 RETEST CONFIRMED · price returned to "+fmt(brokenH4)+" and closed back in the breakout direction. Daily bias: "+direction+".","H1");
  const priorDayKey=[...new Set(h1.map(b=>nyParts(b.time).day).filter(x=>x<day))].sort().at(-1)||null;
  const priorBars=priorDayKey?h1.filter(b=>sameDay(b,priorDayKey)):[];
