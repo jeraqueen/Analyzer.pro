@@ -1174,7 +1174,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         }
       }else{
         result.statePersistenceError=stateReadError
-          ? "Persistent journal temporarily unavailable because the Durable Objects free-tier row quota is exhausted. Market analysis is running without saving state; existing history is untouched."
+          ? "Durable Object state read failed: "+String(stateReadError).slice(0,350)+". Journal persistence is disabled until storage reads succeed; existing history has not been modified."
           : "Durable Object storage unavailable; live scan ran without persisted history.";
         blockUnpersistedTrade(result,result.statePersistenceError);
         result.journalEntries=persistedJournalSnapshot.filter(x=>x.symbol===symbol).sort((a,b)=>Number(b.closedAt||b.createdAt||b.at||0)-Number(a.closedAt||a.createdAt||a.at||0)).slice(0,100);
