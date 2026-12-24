@@ -29,6 +29,29 @@ jobs:
         run: |
           node --check worker.js
           node --check scanner-engine.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const worker = fs.readFileSync('worker.js', 'utf8');
+          const marker = 'const APP_HTML = `';
+          const start = worker.indexOf(marker);
+          if (start < 0) throw new Error('APP_HTML template is missing');
+          let end = -1;
+          for (let i = start + marker.length; i < worker.length; i++) {
+            if (worker[i] !== '`') continue;
+            let slashes = 0;
+            for (let j = i - 1; j >= 0 && worker[j] === '\\\\'; j--) slashes++;
+            if (slashes % 2 === 0) { end = i; break; }
+          }
+          if (end < 0) throw new Error('APP_HTML template is unterminated');
+          const html = new Function('return ' + worker.slice(start + 'const APP_HTML = '.length, end + 1))();
+          const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/gi)];
+          if (!scripts.length) throw new Error('No embedded browser scripts found');
+          scripts.forEach((match, index) => {
+            try { new Function(match[1]); }
+            catch (error) { throw new Error('Embedded browser script ' + (index + 1) + ' is invalid: ' + error.message); }
+          });
+          console.log('Validated ' + scripts.length + ' embedded browser scripts');
+          NODE
           grep -q 'Daily H4 Opening Range' scanner-engine.js
           grep -q 'H1 Breakout Close' scanner-engine.js
           grep -q 'H1 Break-and-Retest' scanner-engine.js
