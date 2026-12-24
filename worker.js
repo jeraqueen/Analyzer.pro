@@ -1087,6 +1087,12 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         if(!Number.isFinite(entry)||!Number.isFinite(stop)||!Number.isFinite(finalTarget)||risk<=0||reward<=0||(sign>0?finalTarget<=entry:finalTarget>=entry))return [];
         const finalRR=reward/risk;
         if(finalRR<1.5)return [];
+        const supplied=Array.isArray(plan?.targets)?plan.targets.slice(0,3):[];
+        if(supplied.length===3){
+          const levels=supplied.map((t,i)=>({label:String(t.label||("TP"+(i+1))),price:Number(t.price),riskReward:Number(t.riskReward)||Math.abs(Number(t.price)-entry)/risk}));
+          const ordered=levels.every((t,i)=>Number.isFinite(t.price)&&(sign>0?t.price>entry:t.price<entry)&&(i===0||(sign>0?t.price>levels[i-1].price:t.price<levels[i-1].price)));
+          if(ordered&&Math.abs(levels[2].price-entry)/risk>=1.5)return levels;
+        }
         return [0.30,0.60,1.00].map((fraction,i)=>({label:"TP"+(i+1)+" · "+Math.round(fraction*100)+"% of planned reward",price:entry+(finalTarget-entry)*fraction,riskReward:finalRR*fraction,progressFraction:fraction}));
       };
       if(result.planReady&&journalId&&journalPlan&&!journal.some(x=>x.setupId===journalId)){
