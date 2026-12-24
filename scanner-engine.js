@@ -15,7 +15,7 @@ const avg=(a,fn)=>a.length?a.reduce((s,x)=>s+fn(x),0)/a.length:0;
 const atrOf=bars=>avg((bars||[]).slice(-14),x=>Math.max(Number(x.high)-Number(x.low),Math.abs(Number(x.high)-Number(x.close)),Math.abs(Number(x.low)-Number(x.close))));
 const nyFormatter=new Intl.DateTimeFormat("en-GB",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const nyParts=seconds=>{const p=Object.create(null);for(const x of nyFormatter.formatToParts(new Date(Number(seconds)*1000)))if(x.type!=="literal")p[x.type]=x.value;return{day:(p.year||"0000")+"-"+(p.month||"00")+"-"+(p.day||"00"),hour:Number(p.hour||0),minute:Number(p.minute||0)}};
-export function sessionAt(seconds){const p=nyParts(seconds);return p.hour>9||(p.hour===9&&p.minute>=30)?(p.hour<12?"New York":"After New York ORB"):"Pre-New York";}
+export function sessionAt(seconds){const p=nyParts(seconds);return (p.hour>9||(p.hour===9&&p.minute>=30))&&p.hour<16?"New York":p.hour>=16?"After New York":"Pre-New York";}
 const candleAgeSeconds={"1m":180,"5m":600,"15m":1800,"1h":7200};
 const stage=(name,progress,confirmed,detail,timeframe)=>({name,progress:confirmed?100:Math.min(99,Math.round(clamp(progress)*100)),confirmed:!!confirmed,status:confirmed?"CONFIRMED":progress>0?"BUILDING":"WAITING",detail,timeframe});
 export function calculateProgress(stages){let completedStages=0,currentFraction=0;for(let i=0;i<6;i++){if(stages[i]?.confirmed)completedStages++;else{currentFraction=clamp((Number(stages[i]?.progress)||0)/100);break}}return{completedStages,progress:Number(((100/6)*(completedStages+currentFraction)).toFixed(2))}}
@@ -30,8 +30,8 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  const latest=m1.at(-1)||m5.at(-1)||m15.at(-1)||h1.at(-1);
  const live=Number(d.livePrice),liveTime=Number(d.livePriceTime);
  const price=Number.isFinite(live)&&live>0&&liveTime>0&&nowSeconds-liveTime<=90?live:(latest?.close??null);
- const nowNY=nyParts(nowSeconds),inNY=nowNY.hour>9||(nowNY.hour===9&&nowNY.minute>=30),active=inNY&&nowNY.hour<12;
- const sessionName=active?"New York":inNY?"After New York ORB":"Pre-New York",mode=active?"LIVE":"OFF";
+ const nowNY=nyParts(nowSeconds),inNY=nowNY.hour>9||(nowNY.hour===9&&nowNY.minute>=30),active=inNY&&nowNY.hour<16;
+ const sessionName=active?"New York":nowNY.hour>=16?"After New York":"Pre-New York",mode=active?"LIVE":"OFF";
  const spreadValue=Number(d.spread??(Number.isFinite(Number(d.ask))&&Number.isFinite(Number(d.bid))?Number(d.ask)-Number(d.bid):NaN));
  const spread=Number.isFinite(spreadValue)&&spreadValue>=0?spreadValue:null;
  const missing=["1m","5m","15m","1h"].filter(tf=>!d[tf]?.length||nowSeconds-Number(d[tf].at(-1).time)>candleAgeSeconds[tf]);
@@ -53,8 +53,8 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  const h1Retest=afterBreakH1.find(x=>direction==="BUY"?Number(x.low)<=brokenH4+h1Tol&&Number(x.close)>brokenH4:Number(x.high)>=brokenH4-h1Tol&&Number(x.close)<brokenH4)||null;
  if(!h1Retest){stages[2]=stage(STAGE_NAMES[2],Math.abs(Number(price)-brokenH4)<=h1Tol*3 ? 0.5 : 0,false,"WAIT · price must revisit the broken H4 boundary and a completed H1 candle must hold beyond it. Direction remains "+direction+".","H1");lockAfter(stages,3,"LOCKED · H1 retest is not confirmed.");const id=[symbol,day,direction,breakout.time].join("|");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"H1 breakout confirmed; waiting for H1 retest of "+fmt(brokenH4)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,strategy:"BREAK_RETEST",day,direction,rangeHigh,rangeLow,breakoutTime:breakout.time,brokenH4,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}})}
  stages[2]=stage(STAGE_NAMES[2],1,true,"H1 RETEST CONFIRMED · price returned to "+fmt(brokenH4)+" and closed back in the breakout direction. Daily bias: "+direction+".","H1");
- const priorDate=new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7))-1,Number(day.slice(8,10))-1));const priorDayKey=priorDate.getUTCFullYear()+"-"+String(priorDate.getUTCMonth()+1).padStart(2,"0")+"-"+String(priorDate.getUTCDate()).padStart(2,"0");
- const priorBars=h1.filter(b=>sameDay(b,priorDayKey));
+ const priorDayKey=[...new Set(h1.map(b=>nyParts(b.time).day).filter(x=>x<day))].sort().at(-1)||null;
+ const priorBars=priorDayKey?h1.filter(b=>sameDay(b,priorDayKey)):[];
  if(!priorBars.length){stages[3]=stage(STAGE_NAMES[3],0,false,"WAIT · previous New York trading day's H1 candles are unavailable; cannot calculate PDH/PDL safely.","H1");lockAfter(stages,4,"LOCKED · reference levels are incomplete.");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"Waiting for previous-day H1 data to calculate PDH/PDL.",lastPrice:price,spread})}
  const pdh=Math.max(...priorBars.map(x=>Number(x.high))),pdl=Math.min(...priorBars.map(x=>Number(x.low)));
  const premarket=m15.filter(b=>{const p=nyParts(b.time);return p.day===day&&(p.hour>4||(p.hour===4&&p.minute>=0))&&(p.hour<9||(p.hour===9&&p.minute<30))&&completed(b,900,nowSeconds)});
