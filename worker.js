@@ -340,9 +340,9 @@ async function renderGeminiChartSet(target,chartData){
  const [bars1h,bars15m,bars5m]=await Promise.all([fetchInterval("1h"),fetchInterval("15m"),fetchInterval("5m")]);
  const grid=document.createElement("div");grid.className="gemini-chart-set";grid.style.cssText="display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:14px;width:100%;";
  const variants=[
-  {title:"1 · 15M NEW YORK OPENING RANGE",note:"First completed 09:30–09:45 New York M15 candle. Blue lines mark its high and low.",data:{...chartData,bars:bars15m||chartData.bars,diagramTitle:"15M OPENING RANGE",plan:null,stageFourPreview:null,brokenLevel:null,entryZone:null}},
-  {title:"2 · 5M BREAKOUT & RETEST",note:"M5 candle-body close beyond the range, followed by a confirmed return and hold at the broken boundary.",data:{...chartData,bars:bars5m||chartData.bars,diagramTitle:"5M BREAKOUT / RETEST",plan:null,stageFourPreview:null}},
-  {title:"3 · 1M ENTRY CONFIRMATION · STRUCTURAL SL / TP",note:chartData.plan?"M1 confirmation with green 2R reward box and red structural stop box.":"Wait for completed M1 confirmation. Trade boxes appear only after all six stages validate.",data:{...chartData,bars:bars1m||chartData.bars,diagramTitle:"1M ENTRY · STRUCTURAL SL / TP"}}
+  {title:"1 · DAILY H4 RANGE + H1 BREAK / RETEST",note:"Four completed H1 candles from 00:00–04:00 New York form the daily H4 range. H1 body close and retest establish direction.",data:{...chartData,bars:bars1h||chartData.bars,diagramTitle:"DAILY H4 RANGE · H1 BREAK / RETEST",diagramRangeLabel:"DAILY H4",brokenLevel:chartData.brokenH4,plan:null,entryZone:null}},
+  {title:"2 · NEW YORK M15 RANGE + M5 BREAKOUT",note:"First completed 09:30–09:45 M15 candle. M5 must close beyond its high/low in the confirmed H1 direction.",data:{...chartData,bars:bars15m||chartData.bars,diagramTitle:"NEW YORK M15 OPENING RANGE",diagramRangeLabel:"NY M15",diagramRangeHigh:chartData.orHigh,diagramRangeLow:chartData.orLow,brokenLevel:chartData.orLevel,plan:null}},
+  {title:"3 · M5 RETEST · STRUCTURAL SL / TP",note:chartData.plan?"M5 retest entry with green reference-level target box and red structural stop box.":"Wait for the M5 retest close. Trade boxes appear only after all six stages validate.",data:{...chartData,bars:bars5m||chartData.bars,diagramTitle:"M5 RETEST · STRUCTURAL SL / TP"}}
  ];
  for(const item of variants){
   const section=document.createElement("section");section.className="gemini-chart-section";section.style.cssText="min-width:0;border:1px solid #542027;border-radius:14px;background:#0c090a;padding:10px;overflow:hidden;";
@@ -439,7 +439,7 @@ async function handleChat(request, env) {
   const suppliedSnapshot=payload.snapshot&&typeof payload.snapshot==="object"&&!Array.isArray(payload.snapshot)?payload.snapshot:null;
   const marketContext=await getGeminiMarketContext(requestedSymbol);
   const marketInstruction=marketContext?.ok
-   ? "LIVE ANALYZER PRO MARKET DATA (fetched for this request):\\n"+JSON.stringify({...marketContext,scannerSnapshot:suppliedSnapshot})+"\\nUse only these fresh candles and the supplied New York ORB scanner snapshot. Report the M15 opening-range high/low, M5 breakout close, M5 retest and M1 confirmation. Distinguish observed facts from interpretation. Never invent prices, candles or confirmations."
+   ? "LIVE ANALYZER PRO MARKET DATA (fetched for this request):\\n"+JSON.stringify({...marketContext,scannerSnapshot:suppliedSnapshot})+"\\nUse these fresh candles and the supplied Daily H4 + New York Breakout & Retest snapshot. Report the H4 range, H1 breakout/retest, PDH/PDL, pre-market high/low, NY M15 range and M5 breakout/retest. Distinguish observed facts from interpretation. Never invent prices, candles or confirmations."
    : "LIVE MARKET DATA IS UNAVAILABLE for the selected symbol. Do not claim to see a live chart or quote prices; explain that the feed could not be retrieved.";
 
  const contents=[];
@@ -759,7 +759,7 @@ async function handleJournalHistory(env){
         const setupStatus=String(activeSetup.status||"").toUpperCase();
         const validated=activeSetup.planReady===true||setupStatus.includes("TRADE ACTIVE")||setupStatus.includes("TRADE MONITORING");
         if(validated&&plan&&["BUY","SELL"].includes(direction)&&Number.isFinite(entry)&&entry>0&&Number.isFinite(stop)&&stop>0&&Number.isFinite(target)&&target>0&&Math.abs(entry-stop)>0&&((direction==="BUY"&&target>entry)||(direction==="SELL"&&target<entry))){
-          journal.push({setupId:activeId,symbol:String(activeSetup.symbol||symbol),session:activeSetup.session||null,direction,plan:{...plan,direction},status:"OPEN",createdAt:Number(activeSetup.createdAt||activeSetup.startedAt||activeSetup.sweepTime||0)||null,closedAt:null,exitPrice:null,finalR:null,targetHits:Array.isArray(activeSetup.targetHits)?activeSetup.targetHits:[],recoveredFrom:"active-durable-setup"});
+          journal.push({setupId:activeId,symbol:String(activeSetup.symbol||symbol),session:activeSetup.session||null,direction,plan:{...plan,direction},status:"OPEN",createdAt:Number(activeSetup.createdAt||activeSetup.startedAt||0)||null,closedAt:null,exitPrice:null,finalR:null,targetHits:Array.isArray(activeSetup.targetHits)?activeSetup.targetHits:[],recoveredFrom:"active-durable-setup"});
           known.add(activeId);recoveredOpen=true;
         }
       }
@@ -838,7 +838,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         journal.push({
           setupId:id,symbol:String(setup.symbol||symbol),session:setup.session||null,direction,
           plan:plan?{...plan}:null,status,
-          createdAt:Number(setup.createdAt||setup.sweepTime||terminal?.at||setup.closedAt||now),
+          createdAt:Number(setup.createdAt||terminal?.at||setup.closedAt||now),
           closedAt:Number(setup.closedAt||terminal?.at||now),
           exitPrice:Number.isFinite(exitPrice)?exitPrice:null,finalR:Number.isFinite(finalR)?finalR:null,
           targetHits:Array.isArray(setup.targetHits)?setup.targetHits:[],recoveredFrom:"durable-setup-history"
@@ -867,11 +867,11 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }));
       const candles=Object.fromEntries(loaded.map(([tf,bars])=>[tf,bars]));candles.livePrice=loaded.find(x=>x[0]==="1m")?.[2]||null;candles.livePriceTime=loaded.find(x=>x[0]==="1m")?.[3]||null;candles.liveCandle=loaded.find(x=>x[0]==="1m")?.[4]||null;const quote=loaded.find(x=>x[0]==="1m")?.[5]||{};candles.spread=quote.spread;candles.bid=quote.bid;candles.ask=quote.ask;
       const expiredSetups=Object.values(setups).filter(x=>x&&((x.status==="EXPIRED")||String(x.status||"").includes("ENTRY WINDOW PASSED"))&&x.direction&&x.session).slice(-100);
-      const cooldowns=journal.filter(x=>x&&x.poolLabel&&Number(x.createdAt)>0).map(x=>({poolLabel:x.poolLabel,poolPrice:x.poolPrice,setupId:x.setupId,createdAt:x.createdAt}));
+      
       const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
-      let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,cooldowns,openTradeSetupIds,riskPercent:1},now);
+      let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,openTradeSetupIds,riskPercent:1},now);
       // When an entry window expires, archive that exact pool immediately and
-      // rescan this same market against fresh ORB in the same Worker pass.
+      // rescan this same market against fresh Breakout & Retest setup in the same Worker pass.
       // Do not let the expired setup occupy a ranked opportunity slot.
       const expiredOpenForSymbol=journal.some(x=>x&&x.symbol===symbol&&x.status==="OPEN");
       if(result.entryWindowExpired&&!expiredOpenForSymbol&&result.setup){
@@ -957,7 +957,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         setups[id]={...old,...result.setup,plan:result.entryWindowExpired?(expiredOpen?(old.plan||journal.find(x=>x.setupId===id&&x.status==="OPEN")?.plan||null):null):(result.plan||old.plan||null),planReady:result.entryWindowExpired?false:result.setup.planReady,status:result.entryWindowExpired?(expiredOpen?"TRADE MONITORING · ENTRY WINDOW PASSED":"EXPIRED"):(result.setup.status||old.status),history:old.history||[],lockedStages};
         if(result.entryWindowExpired&&!expiredOpen){
           const history=setups[id].history||[],last=history.at(-1);
-          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The immediate next M1 candle entry window passed. No late entry; wait for a new ORB breakout.",at:now});
+          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The setup is no longer current. Wait for a fresh daily H4 range and a new Breakout & Retest sequence.",at:now});
           setups[id].history=history;delete setups.__active;
           if(!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,status:"EXPIRED",createdAt:now,closedAt:now,expiredAt:now});
         }else setups.__active=id;
@@ -987,7 +987,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         result.plan=savedPlan;
         if(result.setup)result.setup.plan=savedPlan;
         if(setups[journalId])setups[journalId].plan=savedPlan;
-        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,poolLabel:result.setup?.poolLabel||null,poolPrice:result.setup?.poolPrice??null,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
+        journal.push({setupId:journalId,symbol,session:result.session||session,direction:journalPlan.direction||result.direction,targetReference:journalPlan.targetReference||result.setup?.targetReference||null,plan:{entry:journalPlan.entry,stopLoss:journalPlan.stopLoss,takeProfit:finalTarget,riskReward:journalPlan.riskReward,targets:targetLevels},targetHits:[],targetProgressPercent:0,status:"OPEN",createdAt:now,closedAt:null,exitPrice:null,finalR:null});
       }
       const journalRecord=journalId?journal.find(x=>x.setupId===journalId):null;
       if(journalRecord&&journalRecord.status==="OPEN"){
@@ -1229,4 +1229,4 @@ export default {
   }
 };
 
-// New York ORB break-and-retest scanner · validated for production deployment.
+// Daily H4 + New York Breakout & Retest scanner · six sequential stages.
