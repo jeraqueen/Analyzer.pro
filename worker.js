@@ -131,9 +131,9 @@ window.askGeminiForSignal=function(symbol){
  $('chatInput').value='';sendGeminiMessage(prompt);
 };
 window.copyDerivTradePlan=async function(button){const card=button.closest('.signal-card'),status=card?.querySelector('.trade-copy-status'),lot=Number(card?.querySelector('.deriv-lot-size')?.value);if(!Number.isFinite(lot)||lot<0.01){if(status)status.textContent='Enter a valid lot size first.';return}let plan;try{plan=JSON.parse(decodeURIComponent(button.dataset.tradePlan||''))}catch(e){if(status)status.textContent='This trade plan could not be read. Refresh the signals.';return}if(!plan.entry||!plan.stopLoss||!plan.tp1){if(status)status.textContent='Entry, stop loss and TP1 must be available before copying.';return}const value=x=>x===null||x===undefined||x===''?'—':String(x);const text=['DERIV MT5 · DEMO ORDER DETAILS','Symbol: '+value(plan.symbol),'Direction: '+value(plan.direction),'Execution: '+value(plan.orderType),'Lot size: '+lot,'Entry: '+value(plan.entry),'Entry zone: '+value(plan.entryZone),'Stop loss: '+value(plan.stopLoss),'TP1: '+value(plan.tp1),'TP2: '+value(plan.tp2),'TP3: '+value(plan.tp3),'Entry timeframe: '+value(plan.timeframe),'Risk / reward: '+value(plan.riskReward),'','Manual order only — verify symbol, volume, entry and risk in Deriv MT5 before placing.'].join('\\n');try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(text)}else{const box=document.createElement('textarea');box.value=text;box.style.position='fixed';box.style.opacity='0';document.body.appendChild(box);box.select();if(!document.execCommand('copy'))throw Error('Clipboard permission unavailable');box.remove()}if(status)status.textContent='Copied. Open Deriv MT5 and paste the order details.'}catch(e){if(status)status.textContent='Copy failed. Allow clipboard access or copy manually.'}};\nfunction renderMarketLoading(){
- const names=["New York Opening Range (M15)","M5 Breakout Close","M5 Break-and-Retest","M1 Entry Confirmation","Structural Trade Plan","Risk & Execution Validation"];
+ const names=["Daily H4 Opening Range","H1 Breakout Close","H1 Break-and-Retest","Previous-Day & Pre-Market Levels","New York M15 Range + M5 Breakout","M5 Retest · Entry · Structural SL/TP"];
  const rows=symbols.map(m=>'<details class="market-rank-expand" open><summary><span class="market-rank-number">—</span><span class="market-rank-summary-name">'+escHtml(m.title)+'<small>WAITING FOR WORKER</small></span><span class="market-rank-value">0.00%</span></summary><div class="market-rank-expanded"><div class="signal-card"><div class="stage-list">'+names.map((n,i)=>'<div class="stage-row"><span class="stage-bullet">'+(i+1)+'</span><div class="stage-main"><div class="stage-name">'+n+'</div><div class="stage-detail">Waiting for verified candle evidence.</div></div><span class="stage-state">WAITING</span></div>').join("")+'</div></div></div></details>').join("");
- $("signalCards").innerHTML='<div class="market-rank-head"><strong>NEW YORK ORB · 13 MARKETS SCANNED</strong><span>M15 range → M5 breakout → M5 retest → M1 confirmation</span></div><div class="market-rank-board">'+(rows||'<div class="panel">Waiting for ORB setups. No signal is issued before the opening range and retest are confirmed.</div>')+'</div>';
+ $("signalCards").innerHTML='<div class="market-rank-head"><strong>BREAKOUT & RETEST · 13 MARKETS SCANNED</strong><span>Daily H4 → H1 break/retest → PDH/PDL + pre-market → NY M15 → M5 break/retest</span></div><div class="market-rank-board">'+(rows||'<div class="panel">Waiting for the daily H4 range, H1 breakout/retest and New York M15/M5 confirmation.</div>')+'</div>';
 }
 function updateJournalLiveTick(tick){
  if(!tick)return;
@@ -195,7 +195,7 @@ function refreshSignals(showLoading=true,force=false){
   const results=Array.isArray(data.results)?data.results:[];
   window.marketGeminiSnapshots=Object.fromEntries(results.map(x=>[x.symbol,x]));
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
-  // Retain confirmed ORB setups across transient scan regressions.
+  // Retain confirmed Breakout & Retest setups across transient scan regressions.
   // Retention is display-only: current scan data remains authoritative for entry validation.
   const hasOpenJournalTrade=x=>Array.isArray(x?.journalEntries)&&x.journalEntries.some(t=>t?.status==="OPEN");
   const isTerminalTrade=x=>/^TRADE CLOSED · (WIN|LOSS)$/.test(String(x?.status||"").toUpperCase());
@@ -205,7 +205,7 @@ function refreshSignals(showLoading=true,force=false){
       &&!expiredStates.includes(String(x.stages?.[4]?.status||"").toUpperCase())
       &&!x.entryWindowExpired
       &&!expiredStates.includes(String(x.status||"").toUpperCase())));
-  const retentionKey="analyzerProOrbRetentionV1";
+  const retentionKey="analyzerProBreakRetestRetentionV1";
   const retentionNow=Date.now(),retentionTtl=20*60*1000;
   let retained={};try{retained=JSON.parse(sessionStorage.getItem(retentionKey)||"{}")||{}}catch(e){retained={}}
   for(const [symbol,item] of Object.entries(retained))if(!item||retentionNow-Number(item.lastSeen||item.firstSeen||0)>retentionTtl)delete retained[symbol];
@@ -235,8 +235,8 @@ function refreshSignals(showLoading=true,force=false){
   ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0));
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&x.symbol!=="BTCUSD"&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
-  // Every scanned market belongs in the ranking, including markets still waiting for the opening range.
-  // Retained ORB snapshots remain available, while fresh markets fill the board.
+  // Every scanned market belongs in the ranking, including markets still waiting for the daily H4 range.
+  // Retained Breakout & Retest snapshots remain available, while fresh markets fill the board.
   const rankedBySymbol=new Map(ranked.map(x=>[String(x.symbol||"").toUpperCase(),x]));
   for(const x of results){
     const symbol=String(x?.symbol||"").toUpperCase();
@@ -248,7 +248,7 @@ function refreshSignals(showLoading=true,force=false){
     ||Number(b.completedStages||0)-Number(a.completedStages||0)
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0)
     ||Number(rankIndex.get(String(a.symbol||"").toUpperCase())||0)-Number(rankIndex.get(String(b.symbol||"").toUpperCase())||0));
-  const stageNames=["New York Opening Range (M15)","M5 Breakout Close","M5 Break-and-Retest","M1 Entry Confirmation","Structural Trade Plan","Risk & Execution Validation"];
+  const stageNames=["Daily H4 Opening Range","H1 Breakout Close","H1 Break-and-Retest","Previous-Day & Pre-Market Levels","New York M15 Range + M5 Breakout","M5 Retest · Entry · Structural SL/TP"];
   const rows=ranked.slice(0,16).map((x,i)=>{
     const p=Math.max(0,Math.min(100,Number(x.progress)||0)),pct=p.toFixed(2)+"%",direction=x.planReady?x.direction:"WAIT";
     if(i<3){
@@ -503,12 +503,12 @@ async function handleAnalyze(request, env) {
   const submitted=[{pair,charts}];
   const eatNow=new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",dateStyle:"medium",timeStyle:"medium"}).format(new Date());
 const prompt = [
-    "You are Analyzer Pro's New York ORB break-and-retest analyst. Analyze only uploaded screenshots of " + submitted[0].pair + ".",
+    "You are Analyzer Pro's Daily H4 + New York Breakout & Retest analyst. Analyze only uploaded screenshots of " + submitted[0].pair + ".",
     "Use this exact six-stage sequence: (1) New York opening range: first completed M15 candle from 09:30–09:45 America/New_York; mark its high and low. (2) M5 breakout: require a completed M5 body close above the range high for BUY or below the range low for SELL; wick-only breaks do not count. (3) M5 retest: price returns to the broken boundary and a completed M5 candle closes back on the breakout side. (4) M1 confirmation: after the retest, a completed M1 candle closes in the breakout direction beyond the previous M1 candle high (BUY) or low (SELL). (5) Structural plan: entry at the M1 confirmation close; stop beyond the M5 retest extreme with a small volatility buffer; fixed 2R final target with 1R and 1.5R partial targets. (6) Execution validation: only from 09:30 to 12:00 New York time; if any stage is absent, invalid or late, WAIT.",
     "For every stage report CONFIRMED, WAIT, or NOT VISIBLE; cite only visible candle evidence, timeframe, price and timestamp. Use New York local time and account for daylight-saving changes. Do not infer missing candles or prices.",
-    "Use only the New York ORB break-and-retest strategy. Do not introduce any other trading method.",
-    "Do not invent unreadable prices, dates, session boundaries, candle data or confirmations. If the opening range, M5 close, retest, M1 confirmation, structural stop, 2R target or New York session condition is missing or unclear, final verdict is WAIT and no trade plan is issued.",
-    "Only issue BUY or SELL when all six ORB stages are confirmed. Report exact opening-range high/low, breakout close, retest candle, M1 confirmation, entry, structural stop, TP1/TP2/TP3 at 1R/1.5R/2R and invalidation. Otherwise say WAIT and name the next required trigger.",
+    "Use only the Daily H4 + New York Breakout & Retest strategy. Do not introduce any other trading method.",
+    "Do not invent unreadable prices, dates, session boundaries, candle data or confirmations. If any H4 range, H1 breakout/retest, reference levels, NY M15 range, M5 breakout/retest, structural stop, 2R target or New York session condition is missing or unclear, final verdict is WAIT and no trade plan is issued.",
+    "Only issue BUY or SELL when all six Daily H4 + New York Breakout & Retest stages are confirmed. Report exact H4 range high/low, H1 breakout close and retest, PDH/PDL, pre-market high/low, NY M15 range, M5 breakout and retest, entry, structural stop and the reference-level TP. Otherwise say WAIT and name the next required trigger.",
     "Return the report in this exact order: pair and uploaded timeframes; higher-timeframe context; eight numbered stages with status and evidence; pending/invalidating condition; final BUY/SELL/WAIT; and entry/SL/TP/RR only if the complete setup qualifies. No strategy score, strategy count, confidence percentage, or unrelated analysis. No automatic trading or profit guarantees. Kenya timezone is Africa/Nairobi; show UTC as well when screenshot time cannot be established."
   ].join("\\n");
 
