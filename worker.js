@@ -243,8 +243,10 @@ function refreshSignals(showLoading=true,force=false){
     if(symbol&&!rankedBySymbol.has(symbol)){ranked.push(x);rankedBySymbol.set(symbol,x)}
   }
   const rankIndex=new Map(results.map((x,i)=>[String(x?.symbol||"").toUpperCase(),i]));
+  const contextScore=x=>{const s=Array.isArray(x?.stages)?x.stages:[];const weights=[14,20,22,16,12,16];return s.reduce((sum,item,i)=>sum+weights[i]*(Math.max(0,Math.min(100,Number(item?.progress)||0))/100),0)};
+  // Rank by quality of the full trading picture: H4 context, H1 break/retest, reference levels, NY trigger, then M1 entry confirmation.
   ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
-    ||Number(b.progress||0)-Number(a.progress||0)
+    ||contextScore(b)-contextScore(a)
     ||Number(b.completedStages||0)-Number(a.completedStages||0)
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0)
     ||Number(rankIndex.get(String(a.symbol||"").toUpperCase())||0)-Number(rankIndex.get(String(b.symbol||"").toUpperCase())||0));
