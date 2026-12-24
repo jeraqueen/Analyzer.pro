@@ -91,7 +91,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     const near=Math.min(Math.abs(Number(price)-rangeHigh),Math.abs(Number(price)-rangeLow));
     stages[1]=stage(STAGE_NAMES[1],near<=Math.max(atr5*0.5,rangeWidth*0.08)?0.45:0,false,"WAIT · require a completed M5 candle to CLOSE above "+fmt(rangeHigh)+" or below "+fmt(rangeLow)+". A wick through the range is not a breakout.","M5");
     for(let i=2;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M5 breakout close is not confirmed.","");
-    return makeResult(symbol,sessionName,mode,stages,{reason:"Waiting for a confirmed M5 close outside the 09:30–09:45 opening range.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),setup:{id:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),symbol,session:"New York",day,rangeHigh,rangeLow,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,sessionName,mode,stages,{reason:"Waiting for a confirmed M5 close outside the 09:30–09:45 opening range.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),setup:{id:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),symbol,strategy:"NY_ORB",session:"New York",day,rangeHigh,rangeLow,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   const direction=Number(breakout.close)>rangeHigh?"BUY":"SELL";
   const brokenLevel=direction==="BUY"?rangeHigh:rangeLow;
@@ -107,10 +107,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     stages[2]=stage(STAGE_NAMES[2],near<=Math.max(tolerance*3,(atr5||tolerance)*0.5)?0.55:0,false,"WAIT · price must return to the broken opening-range boundary and a completed M5 candle must hold beyond it. No chasing the breakout.","M5");
     for(let i=3;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M5 retest is not confirmed.","");
     const id=[symbol,day,direction,breakout.time].join("|");
-    return makeResult(symbol,sessionName,mode,stages,{direction,reason:"M5 breakout confirmed; waiting for the retest of "+fmt(brokenLevel)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,direction,session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,brokenLevel,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,sessionName,mode,stages,{direction,reason:"M5 breakout confirmed; waiting for the retest of "+fmt(brokenLevel)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,direction,strategy:"NY_ORB",session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,brokenLevel,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   stages[2]=stage(STAGE_NAMES[2],1,true,"RETEST CONFIRMED · M5 returned to "+fmt(brokenLevel)+" and closed back "+(direction==="BUY"?"above":"below")+" the boundary at "+fmt(Number(retest.close))+".","M5");
-  const postRetestM1=m1.filter(x=>x.time>retest.time&&isCompleted(x,60,nowSeconds));
+  const postRetestM1=m1.filter(x=>x.time>=retest.time+300&&isCompleted(x,60,nowSeconds));
   let confirmation=null;
   for(let i=1;i<postRetestM1.length;i++){
     const c=postRetestM1[i],prev=postRetestM1[i-1];
@@ -123,7 +123,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     stages[3]=stage(STAGE_NAMES[3],building?0.45:0,false,"WAIT · after the M5 retest, require a completed M1 candle to close in the breakout direction beyond the previous M1 candle's high/low.","M1");
     for(let i=4;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M1 confirmation is not complete.","");
     const id=[symbol,day,direction,breakout.time,retest.time].join("|");
-    return makeResult(symbol,sessionName,mode,stages,{direction,reason:"M5 retest confirmed; waiting for M1 entry confirmation.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},setup:{id,symbol,direction,session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,retestTime:retest.time,brokenLevel,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,sessionName,mode,stages,{direction,reason:"M5 retest confirmed; waiting for M1 entry confirmation.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},setup:{id,symbol,direction,strategy:"NY_ORB",session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,retestTime:retest.time,brokenLevel,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   stages[3]=stage(STAGE_NAMES[3],1,true,"M1 CONFIRMED · "+(direction==="BUY"?"bullish":"bearish")+" candle closed beyond the previous M1 candle's "+(direction==="BUY"?"high":"low")+". Entry reference "+fmt(Number(confirmation.close))+".","M1");
   const entry=Number(confirmation.close);
