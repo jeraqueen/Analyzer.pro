@@ -215,7 +215,7 @@ function refreshSignals(showLoading=true,force=false){
  (async()=>{try{
   const data=await scanAllMarkets();signalLastData=data;
   const results=Array.isArray(data.results)?data.results:[];
-  const openTrades=results.flatMap(x=>Array.isArray(x?.journalEntries)?x.journalEntries:[]).filter(x=>x?.status==="OPEN");if(openTrades.length)connectJournalLiveFeed(openTrades);
+  const liveTradesForMarket=results.flatMap(x=>Array.isArray(x?.journalEntries)?x.journalEntries:[]).filter(x=>x?.status==="OPEN");if(liveTradesForMarket.length)connectJournalLiveFeed(liveTradesForMarket);
   window.marketGeminiSnapshots=Object.fromEntries(results.map(x=>[x.symbol,x]));
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
   // Retain confirmed Breakout & Retest setups across transient scan regressions.
