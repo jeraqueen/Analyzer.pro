@@ -4,7 +4,7 @@ export const STAGE_NAMES = [
   "Daily H4 Opening Range",
   "H1 Breakout Close",
   "H1 Break-and-Retest",
-  "Previous-Day & Pre-Market Levels",
+  "Automatic PDH/PDL + Pre-Market References",
   "New York M15 Range + M5 Breakout",
   "M5 Retest → M1 Confirmation · Entry & SL/TP"
 ];
@@ -55,13 +55,17 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  stages[2]=stage(STAGE_NAMES[2],1,true,"H1 RETEST CONFIRMED · price returned to "+fmt(brokenH4)+" and closed back in the breakout direction. Daily bias: "+direction+".","H1");
  const priorDayKey=[...new Set(h1.map(b=>nyParts(b.time).day).filter(x=>x<day))].sort().at(-1)||null;
  const priorBars=priorDayKey?h1.filter(b=>sameDay(b,priorDayKey)):[];
- if(!priorBars.length){stages[3]=stage(STAGE_NAMES[3],0,false,"WAIT · previous New York trading day's H1 candles are unavailable; cannot calculate PDH/PDL safely.","H1");lockAfter(stages,4,"LOCKED · reference levels are incomplete.");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"Waiting for previous-day H1 data to calculate PDH/PDL.",lastPrice:price,spread})}
- const pdh=Math.max(...priorBars.map(x=>Number(x.high))),pdl=Math.min(...priorBars.map(x=>Number(x.low)));
+ const pdh=priorBars.length?Math.max(...priorBars.map(x=>Number(x.high))):null;
+ const pdl=priorBars.length?Math.min(...priorBars.map(x=>Number(x.low))):null;
+ // Reference levels are context, never a sequential condition. Calculate them
+ // whenever candle history permits and keep the strategy moving if unavailable.
  const premarket=m15.filter(b=>{const p=nyParts(b.time);return p.day===day&&(p.hour>4||(p.hour===4&&p.minute>=0))&&(p.hour<9||(p.hour===9&&p.minute<30))&&completed(b,900,nowSeconds)});
- const pmh=premarket.length?Math.max(...premarket.map(x=>Number(x.high))):null,pml=premarket.length?Math.min(...premarket.map(x=>Number(x.low))):null;
+ const pmh=premarket.length?Math.max(...premarket.map(x=>Number(x.high))):null;
+ const pml=premarket.length?Math.min(...premarket.map(x=>Number(x.low))):null;
  const pmReady=nowNY.hour>9||(nowNY.hour===9&&nowNY.minute>=30);
- if(!pmReady||!premarket.length){stages[3]=stage(STAGE_NAMES[3],premarket.length?premarket.length/22:0,false,"WAIT · record pre-market high/low from 04:00 through 09:29 New York. PDH "+fmt(pdh)+" · PDL "+fmt(pdl)+".","M15");lockAfter(stages,4,"LOCKED · pre-market range is not finalized at 09:29 New York.");const id=[symbol,day,direction,breakout.time].join("|");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"Waiting for the 09:29 New York pre-market cutoff.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,strategy:"BREAK_RETEST",session:"New York",day,direction,rangeHigh,rangeLow,brokenH4,breakoutTime:breakout.time,h1RetestTime:h1Retest.time,pdh,pdl,status:"ACTIVE",planReady:false,updatedAt:nowSeconds}})}
- stages[3]=stage(STAGE_NAMES[3],1,true,"REFERENCE LEVELS MARKED · PDH "+fmt(pdh)+" · PDL "+fmt(pdl)+" · Pre-market high "+fmt(pmh)+" · pre-market low "+fmt(pml)+". Pre-market range is fixed at 09:29 New York.","H1/M15");
+ const refText=(pdh!==null&&pdl!==null?"PDH "+fmt(pdh)+" · PDL "+fmt(pdl):"PDH/PDL unavailable from current history")
+  +" · "+(pmReady&&premarket.length?"Pre-market high "+fmt(pmh)+" · low "+fmt(pml):"Pre-market high/low collecting until 09:29 New York");
+ stages[3]=stage(STAGE_NAMES[3],1,true,"AUTO-MARKED · "+refText+". Reference levels are context/targets only and do not block the scanner.","H1/M15");
  const dailySetupId=[symbol,day,direction,breakout.time].join("|");
  if(!active){stages[4]=stage(STAGE_NAMES[4],0,false,"WAIT · New York opening range begins at 09:30 ET (5:30 p.m. EAT in winter; 4:30 p.m. in summer).","M15");lockAfter(stages,5,"LOCKED · waiting for the New York opening range.");return makeResult(symbol,sessionName,mode,stages,{direction,reason:"Daily H4/H1 structure is confirmed. Waiting for the 09:30 New York opening range.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:dailySetupId,setup:{id:dailySetupId,symbol,strategy:"BREAK_RETEST",session:"New York",day,direction,rangeHigh,rangeLow,brokenH4,breakoutTime:breakout.time,h1RetestTime:h1Retest.time,pdh,pdl,pmh,pml,status:"ACTIVE",planReady:false,updatedAt:nowSeconds}})}
  const opening=m15.find(b=>{const p=nyParts(b.time);return p.day===day&&p.hour===9&&p.minute===30&&completed(b,900,nowSeconds)})||null;
