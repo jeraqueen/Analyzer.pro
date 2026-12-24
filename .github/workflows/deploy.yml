@@ -36,6 +36,7 @@ jobs:
           grep -q 'New York M15 Range + M5 Breakout' scanner-engine.js
           grep -q 'M5 Retest → M1 Confirmation · Entry & SL/TP' scanner-engine.js
           grep -q 'm1AfterRetest' scanner-engine.js
+          grep -q 'm1ConfirmationFresh' scanner-engine.js
           grep -q 'M1 continuation candle confirmed' scanner-engine.js
           grep -q 'M1 confirmation entry' worker.js
           grep -q 'contextScore' worker.js
