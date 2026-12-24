@@ -75,20 +75,10 @@ let journalLiveConnection=null,journalLiveSymbols=[];\nasync function scanAllMar
  if(clientSignalScanBusy)throw Error("A market scan is already running.");
  clientSignalScanBusy=true;
  try {
-  const parts=[];
-  for(let offset=0;offset<symbols.length;offset+=8){
-   const batch=await Promise.all(symbols.slice(offset,offset+8).map(async market=>{
-    try {
-     const response=await fetch("/api/signals?symbol="+encodeURIComponent(market.id),{cache:"no-store",signal:AbortSignal.timeout(12000)});
-     const data=await response.json().catch(()=>({}));
-     if(!response.ok||!Array.isArray(data.results)||!data.results[0])throw Error(data.error||"Worker scanner unavailable ("+response.status+")");
-     return data.results[0];
-    } catch(error) {
-     return {symbol:market.id,status:"FEED DELAYED",direction:"WAIT",reason:String(error?.message||error).slice(0,180),progress:0,completedStages:0,planReady:false,stages:[]};
-    }
-   }));
-   parts.push(...batch);
-  }
+  const response=await fetch("/api/signals",{cache:"no-store",signal:AbortSignal.timeout(45000)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!Array.isArray(data.results))throw Error(data.error||"Worker scanner unavailable ("+response.status+")");
+  const parts=data.results;
   const btc=parts.find(x=>x.symbol==="BTCUSD"),btcDirection=btc?.setupDirection;
   if(btcDirection==="BUY"||btcDirection==="SELL"){
    for(const alt of parts.filter(x=>false&&["BUY","SELL"].includes(x.setupDirection)&&x.setupDirection!==btcDirection)){
@@ -98,8 +88,7 @@ let journalLiveConnection=null,journalLiveSymbols=[];\nasync function scanAllMar
    }
   }
   parts.sort((a,b)=>(Number(b.progress)||0)-(Number(a.progress)||0)||(Number(b.completedStages)||0)-(Number(a.completedStages)||0)||(Number(b.stages?.[Math.min(Number(b.completedStages)||0,5)]?.progress)||0)-(Number(a.stages?.[Math.min(Number(a.completedStages)||0,5)]?.progress)||0)||Number(!!b.planReady)-Number(!!a.planReady));
-  const timestamp=new Date().toISOString();
-  clientSignalData={ok:true,provider:"Free multi-provider candle scanner · isolated per-market Worker scans",symbols:parts.length,total:parts.length,available:parts.filter(x=>x.status!=="FEED DELAYED").length,generatedAt:Math.floor(Date.now()/1000),timestamp,results:parts};
+  clientSignalData={...data,ok:true,provider:data.provider||"Free multi-provider candle scanner",symbols:parts.length,total:parts.length,available:parts.filter(x=>x.status!=="FEED DELAYED").length,generatedAt:data.generatedAt||Math.floor(Date.now()/1000),timestamp:data.timestamp||new Date().toISOString(),results:parts};
   return clientSignalData;
  } finally {clientSignalScanBusy=false}
 }
@@ -299,7 +288,7 @@ function refreshSignals(showLoading=true,force=false){
 }
 $('refreshSignals').addEventListener('click',()=>refreshSignals(true,true));
 $('signalCards').addEventListener('click',e=>{const b=e.target.closest('.signal-gemini-btn');if(b)askGeminiForSignal(b.dataset.geminiSymbol)});
-setInterval(()=>{if(document.visibilityState!=="hidden"&&!signalBusy&&$("marketView")?.classList.contains("active"))refreshSignals(false,false)},7000);
+setInterval(()=>{if(document.visibilityState!=="hidden"&&!signalBusy&&$("marketView")?.classList.contains("active"))refreshSignals(false,false)},30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&$("marketView")?.classList.contains("active"))refreshSignals(true,true)});
 window.addEventListener("pageshow",()=>{if($("marketView")?.classList.contains("active"))refreshSignals(true,true)});
 window.addEventListener("focus",()=>{if($("marketView")?.classList.contains("active"))refreshSignals(true,true)});
