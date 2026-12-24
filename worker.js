@@ -626,8 +626,79 @@ async function readScannerState(env,symbol,stub=null,forceFresh=false) {
   rememberScannerState(symbol,state);
   return {stub:target,state,cached:false};
 }
+// Scanner state is stored in the existing KV namespace rather than Durable
+// Objects. The DO SQLite free-tier row quota was blocking every Stage 6
+// validation. Keep the same GET/POST interface so the scanner and Journal
+// logic remain unchanged.
 async function scannerObjectState(env, symbol) {
-  return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
+  if (!env.CTRADER_KV) throw Error("Scanner KV storage binding CTRADER_KV is unavailable");
+  const key = "analyzer-pro:scanner-state:v2:" + String(symbol).toUpperCase();
+  const defaults = () => ({ modes: { ...DEFAULT_MODES }, setups: {}, journal: [], updatedAt: Date.now() });
+  const stableSetups = value => {
+    const copy = structuredClone(value || {});
+    for (const [id, setup] of Object.entries(copy)) {
+      if (id === "__active" || !setup || typeof setup !== "object") continue;
+      for (const field of [
+        "lastProgress", "updatedAt", "progress", "lastPrice", "lastCandleTime",
+        "spread", "tradeMonitor", "feedDiagnostics", "providerErrors", "reason",
+        "entryZone", "validity", "advice", "currentPrice", "liveStatus", "liveR",
+        "targetProgressPercent", "priceUpdatedAt", "adverseRiskUsedPercent"
+      ]) delete setup[field];
+    }
+    return JSON.stringify(copy);
+  };
+  const stableJournal = value => (Array.isArray(value) ? value : []).map(item => {
+    const copy = { ...item };
+    if (copy.status === "OPEN") {
+      for (const field of [
+        "currentPrice", "liveStatus", "liveR", "targetProgressPercent",
+        "validity", "advice", "reason", "adverseRiskUsedPercent", "priceUpdatedAt"
+      ]) delete copy[field];
+    }
+    return copy;
+  });
+  return {
+    async fetch(url, init = {}) {
+      if (!init.method || init.method === "GET") {
+        const saved = await env.CTRADER_KV.get(key, "json");
+        return Response.json(saved && typeof saved === "object" ? saved : defaults(), {
+          headers: { "Cache-Control": "no-store" }
+        });
+      }
+      if (init.method !== "POST") return new Response("Method not allowed", { status: 405 });
+      let body;
+      try { body = JSON.parse(init.body || "{}"); }
+      catch { return Response.json({ error: "Invalid scanner state payload" }, { status: 400 }); }
+      const current = await env.CTRADER_KV.get(key, "json") || defaults();
+      const currentJournal = Array.isArray(current.journal) ? current.journal : [];
+      const incomingJournal = Array.isArray(body.journal) ? body.journal : currentJournal;
+      const terminal = new Set(["WIN", "LOSS", "UNVERIFIED", "VOID"]);
+      const journalKey = item => item?.setupId ? "setup:" + item.setupId :
+        "legacy:" + [item?.symbol || "", item?.createdAt || item?.at || "", item?.status || "", item?.reason || ""].join("|");
+      const merged = new Map(currentJournal.map(item => [journalKey(item), item]));
+      for (const item of incomingJournal) {
+        const id = journalKey(item), saved = merged.get(id);
+        if (!saved) merged.set(id, item);
+        else if (!terminal.has(saved.status)) merged.set(id, { ...saved, ...item });
+      }
+      const journal = [...merged.values()]
+        .sort((a, b) => Number(a.createdAt || a.at || 0) - Number(b.createdAt || b.at || 0))
+        .slice(-1000);
+      const state = {
+        modes: body.modes && typeof body.modes === "object" ? body.modes : current.modes || { ...DEFAULT_MODES },
+        setups: body.setups && typeof body.setups === "object" ? body.setups : current.setups || {},
+        journal
+      };
+      const changed =
+        JSON.stringify(state.modes) !== JSON.stringify(current.modes || {}) ||
+        stableSetups(state.setups) !== stableSetups(current.setups || {}) ||
+        JSON.stringify(stableJournal(state.journal)) !== JSON.stringify(stableJournal(currentJournal));
+      if (!changed) return Response.json({ ok: true, persisted: false, updatedAt: current.updatedAt || Date.now() });
+      const updatedAt = Date.now();
+      await env.CTRADER_KV.put(key, JSON.stringify({ ...state, updatedAt }));
+      return Response.json({ ok: true, persisted: true, updatedAt });
+    }
+  };
 }
 function preserveConfirmedStageHistory(result, previous) {
   if (!previous || !Array.isArray(previous.lockedStages) || !previous.lockedStages.length || !Array.isArray(result.stages)) return;
