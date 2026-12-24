@@ -33,14 +33,13 @@ export class ScannerStateDO {
         this.stateCache = initial;
       } else {
         const setups = JSON.parse(row.setups);
-        // Older versions persisted the recalculated Context/liquidity-map
-        // snapshots as locked stages. Recompute those two stages from current
-        // candles after restart; retain confirmed sweep and later trade stages.
+        // Preserve every confirmed stage in the current six-stage
+        // Breakout & Retest strategy across object restarts.
         for (const setup of Object.values(setups)) {
           if (!setup || typeof setup !== "object" || !Array.isArray(setup.lockedStages)) continue;
           setup.lockedStages = setup.lockedStages.filter(stage => {
             const index = Number(stage?.index);
-            return !Number.isInteger(index) || index >= 2;
+            return Number.isInteger(index) && index >= 0 && index <= 5 && stage?.confirmed === true;
           });
         }
         this.stateCache = {
