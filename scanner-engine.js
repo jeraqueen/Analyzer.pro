@@ -66,7 +66,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
   if(missing.length){
     stages[0]=stage(STAGE_NAMES[0],0,false,"Feed delayed · missing or stale "+missing.join(", ")+" candles.","M15");
     for(let i=1;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · opening-range data is unavailable.","");
-    return makeResult(symbol,"New York ORB",mode,stages,{status:"FEED DELAYED",feedAvailable:false,reason:"Stale or missing candles: "+missing.join(", "),lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread});
+    return makeResult(symbol,"New York",mode,stages,{status:"FEED DELAYED",feedAvailable:false,reason:"Stale or missing candles: "+missing.join(", "),lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread});
   }
   const day=ny.day;
   const rangeBar=m15.find(x=>{const p=nyParts(x.time);return p.day===day&&p.hour===9&&p.minute===30&&isCompleted(x,900,nowSeconds);})||null;
@@ -75,14 +75,14 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     const detail=openBar?"The 09:30–09:45 New York M15 candle is still forming. Do not trade before it closes.":"Waiting for today's first New York M15 candle (09:30–09:45).";
     stages[0]=stage(STAGE_NAMES[0],openBar?0.5:0,false,detail,"M15");
     for(let i=1;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · the opening range is not complete.","");
-    return makeResult(symbol,"New York ORB",mode,stages,{reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"ORB-WAIT"].join("|")});
+    return makeResult(symbol,"New York",mode,stages,{reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"ORB-WAIT"].join("|")});
   }
   const rangeHigh=Number(rangeBar.high), rangeLow=Number(rangeBar.low), rangeWidth=rangeHigh-rangeLow;
   const rangeValid=rangeHigh>rangeLow&&rangeLow>0;
   stages[0]=stage(STAGE_NAMES[0],1,rangeValid,"CONFIRMED · first New York M15 candle closed. Opening-range high "+fmt(rangeHigh)+" · low "+fmt(rangeLow)+" · width "+fmt(rangeWidth)+".","M15");
   if(!rangeValid){
     for(let i=1;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · invalid opening-range candle.","");
-    return makeResult(symbol,"New York ORB",mode,stages,{reason:"Opening-range candle has invalid high/low values.",lastPrice:price,spread});
+    return makeResult(symbol,"New York",mode,stages,{reason:"Opening-range candle has invalid high/low values.",lastPrice:price,spread});
   }
   const atr5=atrOf(m5), atr1=atrOf(m1);
   const postRangeM5=m5.filter(x=>x.time>=rangeBar.time+900&&isCompleted(x,300,nowSeconds));
@@ -91,7 +91,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     const near=Math.min(Math.abs(Number(price)-rangeHigh),Math.abs(Number(price)-rangeLow));
     stages[1]=stage(STAGE_NAMES[1],near<=Math.max(atr5*0.5,rangeWidth*0.08)?0.45:0,false,"WAIT · require a completed M5 candle to CLOSE above "+fmt(rangeHigh)+" or below "+fmt(rangeLow)+". A wick through the range is not a breakout.","M5");
     for(let i=2;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M5 breakout close is not confirmed.","");
-    return makeResult(symbol,"New York ORB",mode,stages,{reason:"Waiting for a confirmed M5 close outside the 09:30–09:45 opening range.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),setup:{id:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),symbol,session:"New York ORB",day,rangeHigh,rangeLow,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,"New York",mode,stages,{reason:"Waiting for a confirmed M5 close outside the 09:30–09:45 opening range.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),setup:{id:[symbol,day,"ORB",rangeHigh,rangeLow].join("|"),symbol,session:"New York",day,rangeHigh,rangeLow,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   const direction=Number(breakout.close)>rangeHigh?"BUY":"SELL";
   const brokenLevel=direction==="BUY"?rangeHigh:rangeLow;
@@ -107,7 +107,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     stages[2]=stage(STAGE_NAMES[2],near<=Math.max(tolerance*3,(atr5||tolerance)*0.5)?0.55:0,false,"WAIT · price must return to the broken opening-range boundary and a completed M5 candle must hold beyond it. No chasing the breakout.","M5");
     for(let i=3;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M5 retest is not confirmed.","");
     const id=[symbol,day,direction,breakout.time].join("|");
-    return makeResult(symbol,"New York ORB",mode,stages,{direction,reason:"M5 breakout confirmed; waiting for the retest of "+fmt(brokenLevel)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,direction,session:"New York ORB",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,brokenLevel,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,"New York",mode,stages,{direction,reason:"M5 breakout confirmed; waiting for the retest of "+fmt(brokenLevel)+".",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup:{id,symbol,direction,session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,brokenLevel,planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   stages[2]=stage(STAGE_NAMES[2],1,true,"RETEST CONFIRMED · M5 returned to "+fmt(brokenLevel)+" and closed back "+(direction==="BUY"?"above":"below")+" the boundary at "+fmt(Number(retest.close))+".","M5");
   const postRetestM1=m1.filter(x=>x.time>retest.time&&isCompleted(x,60,nowSeconds));
@@ -123,7 +123,7 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
     stages[3]=stage(STAGE_NAMES[3],building?0.45:0,false,"WAIT · after the M5 retest, require a completed M1 candle to close in the breakout direction beyond the previous M1 candle's high/low.","M1");
     for(let i=4;i<6;i++) stages[i]=stage(STAGE_NAMES[i],0,false,"LOCKED · M1 confirmation is not complete.","");
     const id=[symbol,day,direction,breakout.time,retest.time].join("|");
-    return makeResult(symbol,"New York ORB",mode,stages,{direction,reason:"M5 retest confirmed; waiting for M1 entry confirmation.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},setup:{id,symbol,direction,session:"New York ORB",day,rangeHigh,rangeLow,breakoutTime:breakout.time,retestTime:retest.time,brokenLevel,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
+    return makeResult(symbol,"New York",mode,stages,{direction,reason:"M5 retest confirmed; waiting for M1 entry confirmation.",lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},setup:{id,symbol,direction,session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,retestTime:retest.time,brokenLevel,entryZone:{low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"},planReady:false,status:"ACTIVE",updatedAt:nowSeconds}});
   }
   stages[3]=stage(STAGE_NAMES[3],1,true,"M1 CONFIRMED · "+(direction==="BUY"?"bullish":"bearish")+" candle closed beyond the previous M1 candle's "+(direction==="BUY"?"high":"low")+". Entry reference "+fmt(Number(confirmation.close))+".","M1");
   const entry=Number(confirmation.close);
@@ -143,6 +143,6 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
   const planReady=filtersOk;
   const id=[symbol,day,direction,breakout.time,retest.time,confirmation.time].join("|");
   const entryZone={low:brokenLevel-tolerance,high:brokenLevel+tolerance,source:"M5 opening-range retest"};
-  const setup={id,symbol,direction,session:"New York ORB",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,retestTime:retest.time,retestHigh:retest.high,retestLow:retest.low,brokenLevel,confirmationTime:confirmation.time,entryZone,plan:planReady?plan:null,planReady,lockedStages:stages.filter(x=>x.confirmed),lastProgress:calculateProgress(stages).progress,status:planReady?"VALIDATED":"BLOCKED",createdAt:breakout.time,updatedAt:nowSeconds};
-  return makeResult(symbol,"New York ORB",mode,stages,{direction,plan:planReady?plan:null,planReady,status:planReady?"ENTRY READY":active?"MONITORING":"OUTSIDE ORB WINDOW",reason:planReady?"All six ORB stages confirmed. Manual execution only; verify broker spread and position risk.":stages[5].detail,lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup,entryZone,entryWindowExpired:false});
+  const setup={id,symbol,direction,strategy:"NY_ORB",session:"New York",day,rangeHigh,rangeLow,breakoutTime:breakout.time,breakoutClose:breakout.close,retestTime:retest.time,retestHigh:retest.high,retestLow:retest.low,brokenLevel,confirmationTime:confirmation.time,entryZone,plan:planReady?plan:null,planReady,lockedStages:stages.filter(x=>x.confirmed),lastProgress:calculateProgress(stages).progress,status:planReady?"VALIDATED":"BLOCKED",createdAt:breakout.time,updatedAt:nowSeconds};
+  return makeResult(symbol,"New York",mode,stages,{direction,plan:planReady?plan:null,planReady,status:planReady?"ENTRY READY":active?"MONITORING":"OUTSIDE ORB WINDOW",reason:planReady?"All six ORB stages confirmed. Manual execution only; verify broker spread and position risk.":stages[5].detail,lastPrice:price,lastCandleTime:new Date(latest.time*1000).toISOString(),spread,setupId:id,setup,entryZone,entryWindowExpired:false});
 }
