@@ -808,7 +808,9 @@ async function handleJournalTick(request,env){
   return Response.json({ok:true,closed:true,symbol,status,price,finalR:trade.finalR,closedAt:now,targetHits:trade.targetHits});
 }
 async function handleJournalHistory(env){
-  const symbols=[...SCAN_SYMBOLS];
+  // Keep completed history readable even when a market is removed from live scanning.
+  // USOIL is intentionally history-only: it must not return to the 13-market scanner.
+  const symbols=[...SCAN_SYMBOLS,"USOIL"];
   const reads=await Promise.all(symbols.map(async symbol=>{
     try{
       const stub=await scannerObjectState(env,symbol);
