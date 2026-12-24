@@ -126,7 +126,7 @@ window.askGeminiForSignal=function(symbol){
  const ctx=window.marketGeminiSnapshots&&window.marketGeminiSnapshots[symbol];if(!ctx){alert('This market snapshot is not available. Refresh the Market page.');return}
  activeGeminiSymbol=symbol;
  const pair=symbols.find(x=>x.id===symbol),name=pair?.title||symbol;
- const prompt='Analyze '+name+' using the live Analyzer Pro candles and exact scanner snapshot below. Never invent prices, candle events or confirmations.\n\nSCANNER SNAPSHOT:\n'+JSON.stringify(ctx)+'\n\nONLY STRATEGY — NEW YORK OPENING RANGE BREAKOUT (ORB): (1) Opening range: use the first completed M15 candle from 9:30 to 9:45 a.m. America/New_York. Its high is resistance and its low is support. Wait for the M15 candle to close. (2) M5 breakout: require a completed M5 candle BODY CLOSE above the opening-range high for BUY or below the opening-range low for SELL. A wick alone is not a breakout. (3) M5 retest: price must return to the broken boundary; require a completed M5 candle to touch/approach that boundary and close back on the breakout side. Do not chase a breakout without a retest. (4) M1 confirmation: after the retest, require a completed M1 candle in the breakout direction closing beyond the previous M1 candle high (BUY) or low (SELL). (5) Trade plan: entry at the confirmed M1 close; structural stop beyond the M5 retest candle extreme with a small volatility buffer; fixed 2R final target, with 1R and 1.5R partial targets. (6) Execution: only during the New York ORB window, 9:30 a.m.–12:00 p.m. New York time. If any stage is missing, invalid or outside the window, verdict is WAIT.\n\nUse New York local time with daylight-saving changes handled automatically; report the corresponding EAT time only when it can be calculated from the timestamp. Distinguish candle wicks from body closes. Show three independent charts: M15 opening range, M5 breakout/retest, and M1 confirmation with green TP and red SL boxes only when a validated plan exists. Use exact range high/low, broken boundary, retest and plan prices from the snapshot. Never display or discuss liquidity pools, liquidity sweeps, PDH/PDL, BSL/SSL, swing-liquidity levels or liquidity-based targets. Issue BUY/SELL only when all six stages are confirmed and planReady is true; otherwise WAIT and name the exact next trigger.';
+ const prompt='Analyze '+name+' using the live Analyzer Pro candles and exact scanner snapshot below. Never invent prices, candle events or confirmations.\n\nSCANNER SNAPSHOT:\n'+JSON.stringify(ctx)+'\n\nONLY STRATEGY — NEW YORK OPENING RANGE BREAKOUT (ORB): (1) Opening range: use the first completed M15 candle from 9:30 to 9:45 a.m. America/New_York. Its high is resistance and its low is support. Wait for the M15 candle to close. (2) M5 breakout: require a completed M5 candle BODY CLOSE above the opening-range high for BUY or below the opening-range low for SELL. A wick alone is not a breakout. (3) M5 retest: price must return to the broken boundary; require a completed M5 candle to touch/approach that boundary and close back on the breakout side. Do not chase a breakout without a retest. (4) M1 confirmation: after the retest, require a completed M1 candle in the breakout direction closing beyond the previous M1 candle high (BUY) or low (SELL). (5) Trade plan: entry at the confirmed M1 close; structural stop beyond the M5 retest candle extreme with a small volatility buffer; fixed 2R final target, with 1R and 1.5R partial targets. (6) Execution: only during the New York ORB window, 9:30 a.m.–12:00 p.m. New York time. If any stage is missing, invalid or outside the window, verdict is WAIT.\n\nUse New York local time with daylight-saving changes handled automatically; report the corresponding EAT time only when it can be calculated from the timestamp. Distinguish candle wicks from body closes. Show three independent charts: M15 opening range, M5 breakout/retest, and M1 confirmation with green TP and red SL boxes only when a validated plan exists. Use exact range high/low, broken boundary, retest and plan prices from the snapshot. Do not apply or introduce any strategy outside this New York ORB sequence. Issue BUY/SELL only when all six stages are confirmed and planReady is true; otherwise WAIT and name the exact next trigger.';
  $('geminiView').classList.add('open');$('geminiView').setAttribute('aria-hidden','false');
  $('chatInput').value='';sendGeminiMessage(prompt);
 };
@@ -506,7 +506,7 @@ const prompt = [
     "You are Analyzer Pro's New York ORB break-and-retest analyst. Analyze only uploaded screenshots of " + submitted[0].pair + ".",
     "Use this exact six-stage sequence: (1) New York opening range: first completed M15 candle from 09:30–09:45 America/New_York; mark its high and low. (2) M5 breakout: require a completed M5 body close above the range high for BUY or below the range low for SELL; wick-only breaks do not count. (3) M5 retest: price returns to the broken boundary and a completed M5 candle closes back on the breakout side. (4) M1 confirmation: after the retest, a completed M1 candle closes in the breakout direction beyond the previous M1 candle high (BUY) or low (SELL). (5) Structural plan: entry at the M1 confirmation close; stop beyond the M5 retest extreme with a small volatility buffer; fixed 2R final target with 1R and 1.5R partial targets. (6) Execution validation: only from 09:30 to 12:00 New York time; if any stage is absent, invalid or late, WAIT.",
     "For every stage report CONFIRMED, WAIT, or NOT VISIBLE; cite only visible candle evidence, timeframe, price and timestamp. Use New York local time and account for daylight-saving changes. Do not infer missing candles or prices.",
-    "Do not use or mention liquidity sweeps, liquidity pools, PDH/PDL, BSL/SSL, swing-liquidity targets, SMC/ICT sweep logic, EMA, RSI, MACD, moving-average crossovers, or any alternative strategy. New York ORB break-and-retest is the only strategy.",
+    "Use only the New York ORB break-and-retest strategy. Do not introduce any other trading method.",
     "Do not invent unreadable prices, dates, session boundaries, candle data or confirmations. If the opening range, M5 close, retest, M1 confirmation, structural stop, 2R target or New York session condition is missing or unclear, final verdict is WAIT and no trade plan is issued.",
     "Only issue BUY or SELL when all six ORB stages are confirmed. Report exact opening-range high/low, breakout close, retest candle, M1 confirmation, entry, structural stop, TP1/TP2/TP3 at 1R/1.5R/2R and invalidation. Otherwise say WAIT and name the next required trigger.",
     "Return the report in this exact order: pair and uploaded timeframes; higher-timeframe context; eight numbered stages with status and evidence; pending/invalidating condition; final BUY/SELL/WAIT; and entry/SL/TP/RR only if the complete setup qualifies. No strategy score, strategy count, confidence percentage, or unrelated analysis. No automatic trading or profit guarantees. Kenya timezone is Africa/Nairobi; show UTC as well when screenshot time cannot be established."
@@ -637,14 +637,6 @@ async function readScannerState(env,symbol,stub=null,forceFresh=false) {
 }
 async function scannerObjectState(env, symbol) {
   return env.SCANNER_STATE.get(env.SCANNER_STATE.idFromName(symbol));
-}
-function scannerNewsEvent(symbol,events,now) {
-  const currencies=symbol.length===6?[symbol.slice(0,3),symbol.slice(3,6)]:(["US30","US500","DXY"].includes(symbol)?["USD"]:[]);
-  return (events||[]).find(event=>{
-    if(String(event.impact||"").toLowerCase()!=="high"||!currencies.includes(String(event.currency||"").toUpperCase()))return false;
-    const t=Date.parse(event.date);
-    return Number.isFinite(t)&&t>=now*1000-5*60*1000&&t<=now*1000+30*60*1000;
-  })||null;
 }
 function preserveConfirmedStageHistory(result, previous) {
   if (!previous || !Array.isArray(previous.lockedStages) || !previous.lockedStages.length || !Array.isArray(result.stages)) return;
@@ -804,8 +796,6 @@ async function handleJournalHistory(env){
 async function handleSixStageSignals(env, requestedSymbol=null) {
   if(requestedSymbol&&!SCAN_SYMBOLS.has(requestedSymbol))return Response.json({error:"Unsupported scanner symbol."},{status:400});
   const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
-  let newsEvents=[];
-  try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
       let stub=null,state={modes:{...DEFAULT_MODES},setups:{},journal:[]},journal=[],stateReadError=null;
@@ -929,14 +919,6 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       result.feedDiagnostics=Object.fromEntries(Object.entries(errors).map(([tf,message])=>[tf,String(message).slice(0,500)]));
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
       const observedSpread=Number(candles.spread);result.spread=Number.isFinite(observedSpread)&&observedSpread>=0?{available:true,value:observedSpread,label:"SPREAD: "+observedSpread.toPrecision(6),source:"market quote"}:{available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
-      const imminentNews=scannerNewsEvent(symbol,newsEvents,now);
-      if(imminentNews){
-        const newsReason="Blocked by imminent high-impact "+imminentNews.currency+" news: "+imminentNews.title+" · "+imminentNews.date;
-        result.newsBlocked=true;result.alertEligible=false;result.planReady=false;result.plan=null;result.direction="WAIT";result.status="NEWS BLOCKED";result.reason=newsReason;
-        if(result.stages?.[5])result.stages[5]={...result.stages[5],progress:0,confirmed:false,status:"BLOCKED",detail:newsReason};
-        recalculateWorkerProgress(result);
-        if(result.setup)result.setup.status="BLOCKED";
-      }
       preserveConfirmedStageHistory(result, previous);
       // Candle history can revisit a completed ORB setup after its trade has closed.
       // Keep that result in Journal, but reset the market to Stage 1 rather than
