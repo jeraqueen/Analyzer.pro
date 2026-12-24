@@ -135,10 +135,10 @@ export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Dat
   const plan=geometryOk?{direction,entry,stopLoss:stop,takeProfit:target,riskReward:rr,sizeMultiplier:1,orderType:"MARKET",entryTime:confirmation.time,timeframe:"M1",targets:[{label:"TP1 · 1R",price:direction==="BUY"?entry+risk:entry-risk,riskReward:1},{label:"TP2 · 1.5R",price:direction==="BUY"?entry+1.5*risk:entry-1.5*risk,riskReward:1.5},{label:"TP3 · 2R",price:target,riskReward:2}]}:null;
   stages[4]=stage(STAGE_NAMES[4],geometryOk?1:0,geometryOk,geometryOk?"PLAN BUILT · entry "+fmt(entry)+" · structural stop beyond M5 retest extreme "+fmt(stop)+" · fixed 2R target "+fmt(target)+".":"REJECTED · structural entry/stop geometry is invalid.","M1");
   const spreadLimit=Math.max((atr1||atr5||0)*0.35,Math.abs(entry)*0.00008);
-  const spreadOk=spread===null||spread<=spreadLimit;
+  const spreadOk=spread!==null&&spread<=spreadLimit;
   const sessionOk=active;
   const filtersOk=!!plan&&sessionOk&&spreadOk;
-  const filterText=(sessionOk?"New York ORB window active":"outside the 09:30–12:00 New York ORB window")+" · "+(spread===null?"broker spread not supplied; verify before execution":spreadOk?"spread within limit":"spread exceeds limit");
+  const filterText=(sessionOk?"New York ORB window active":"outside the 09:30–12:00 New York ORB window")+" · "+(spread===null?"broker spread unavailable":spreadOk?"spread within limit":"spread exceeds limit");
   stages[5]=stage(STAGE_NAMES[5],filtersOk?1:geometryOk?0.5:0,filtersOk,filtersOk?"VALIDATED · "+filterText+".":"BLOCKED · "+filterText+". No trade plan is issued until execution conditions pass.","M1");
   const planReady=filtersOk;
   const id=[symbol,day,direction,breakout.time,retest.time,confirmation.time].join("|");
