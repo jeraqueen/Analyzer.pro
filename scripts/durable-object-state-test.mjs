@@ -44,7 +44,7 @@ const stored={
       ]
     }
   },
-  journal:[{setupId:"XRPUSD|BUY|0.50|1797632100|London",symbol:"XRPUSD",reason:"PAPER mode · journal only"}]
+  journal:[{setupId:"XRPUSD|BUY|0.50|1797632100|London",symbol:"XRPUSD",status:"OPEN",reason:"PAPER mode · journal only"}]
 };
 const saved=await first.object.fetch(new Request("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(stored)}));
 assert.equal(saved.status,200);
