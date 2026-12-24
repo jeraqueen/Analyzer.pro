@@ -107,8 +107,8 @@ function renderSignalCard(item,enableGemini=false){
  const names={EURUSD:"EUR/USD",GBPUSD:"GBP/USD",USDJPY:"USD/JPY",AUDUSD:"AUD/USD",USDCAD:"USD/CAD",USDCHF:"USD/CHF",NZDUSD:"NZD/USD",US30:"US30",US500:"US500",DXY:"DXY",XAUUSD:"Gold",XAGUSD:"Silver",BTCUSD:"Bitcoin"};
  const stages=Array.isArray(item.stages)?item.stages:[],progress=Number(item.progress)||0,done=Number(item.completedStages)||0,direction=String(item.direction||"WAIT"),pill=direction==="BUY"?"buy":direction==="SELL"?"sell":"wait";
  const stageHtml=stages.map((st,i)=>{const ok=!!st.confirmed,p=ok?100:Math.max(0,Math.min(99,Number(st.progress)||0)),bad=st.status==="CANCELLED"||st.status==="INVALIDATED";return '<div class="stage-row"><span class="stage-bullet '+(ok?'done':bad?'fail':'')+'">'+(ok?'✓':bad?'×':String(i+1))+'</span><div class="stage-main"><div class="stage-top"><div class="stage-name">'+escHtml((i+1)+'. '+st.name)+'</div><strong class="stage-percent '+(ok?'done':bad?'fail':'active')+'">'+Math.round(p)+'%</strong></div><div class="stage-bar"><span class="'+(ok?'complete':'in-progress')+'" style="width:'+p+'%"></span></div><div class="stage-detail">'+escHtml(st.detail||"Waiting for verified candle evidence.")+'</div></div><span class="stage-state '+(ok?'done':bad?'fail':'')+'">'+escHtml(st.status||"WAITING")+'</span></div>'}).join("");
- const mainPools=(item.mainLiquidityPools||[]).map(p=>'<div class="level-item"><span class="level-label">'+escHtml(p.label)+' · '+escHtml(p.timeframe||"")+'</span><strong class="level-value">'+escHtml(p.high?.label||"High unavailable")+' · '+escHtml(p.high?String(p.high.price):"—")+'</strong><span class="level-time">'+escHtml(p.low?.label||"Low unavailable")+' · '+escHtml(p.low?String(p.low.price):"—")+'</span></div>').join("");
- const activity=(item.liquidityActivity||[]).map(x=>'<div class="liquidity-activity-item"><div class="liquidity-activity-top"><strong>'+escHtml(x.label)+'</strong><span class="liquidity-status '+(x.status==="SWEPT · SETUP POTENTIAL"?"potential":x.status==="APPROACHING"?"approaching":x.status==="SWEPT · WAIT"?"swept":"")+'">'+escHtml(x.status||"WAITING")+'</span></div><div class="liquidity-activity-detail">'+escHtml(x.detail||"Waiting for price interaction.")+(x.price!==null&&x.price!==undefined?' · Level '+escHtml(String(x.price)):"")+'</div></div>').join("");
+
+
  const tm=item.tradeMonitor;
  const openJournal=(item.journalEntries||[]).find(t=>t&&t.status==="OPEN");
  const displayPlan=openJournal?.plan||item.plan||(tm?{entry:tm.entry,stopLoss:tm.stopLoss,takeProfit:tm.takeProfit}:null);
@@ -120,12 +120,12 @@ function renderSignalCard(item,enableGemini=false){
  const tradeEntry=Number(tm?.entry??item.plan?.entry),tradeTarget=Number(tm?.takeProfit??item.plan?.takeProfit),tradePrice=Number(tm?.currentPrice??item.lastPrice),tradeSign=(tm?.direction??item.plan?.direction??item.direction)==="BUY"?1:-1,tradeReward=Math.abs(tradeTarget-tradeEntry),tradeRisk=Math.abs(tradeEntry-Number(tm?.stopLoss??item.plan?.stopLoss)),tradeMove=(tradePrice-tradeEntry)*tradeSign,displayTargetProgress=tradeEntry>0&&tradeReward>0&&Number.isFinite(tradePrice)?Math.max(-100,Math.min(100,tradeMove/tradeReward*100)):Math.max(-100,Math.min(100,Number(tm?.targetProgressPercent||0))),displayR=tradeRisk>0&&Number.isFinite(tradePrice)?tradeMove/tradeRisk:Number(tm?.rMultiple||0);
  const monitor=tm?'<div class="trade-monitor"><div class="trade-monitor-head"><strong>LIVE TRADE FEEDBACK</strong><span class="'+(displayR>=0?'positive':'negative')+'">'+(displayR>=0?'+':'')+displayR.toFixed(2)+'R</span></div><div class="trade-monitor-grid"><div><small>Market price</small><b>'+escHtml(String(tm.currentPrice))+'</b></div><div><small>Price move</small><b class="'+(tm.movePercent>=0?'positive':'negative')+'">'+(tm.movePercent>=0?'+':'')+Number(tm.movePercent).toFixed(3)+'%</b></div><div><small>Target progress</small><b class="'+(displayTargetProgress>=0?'positive':'negative')+'">'+(displayTargetProgress>=0?'+':'')+displayTargetProgress.toFixed(1)+'%</b></div><div><small>Trade status</small><b>'+escHtml(tm.status)+'</b></div></div><div class="trade-monitor-bar '+(displayTargetProgress<0?\'against\':\'favour\')+'"><span style="width:'+Math.min(100,Math.abs(displayTargetProgress))+'%"></span></div><details class="trade-validity"><summary><span class="validity-arrow">›</span> WHY IS PRICE MOVING THIS WAY? · '+escHtml(tm.validity||"STATUS CHECK")+'</summary><div class="validity-content"><strong class="'+(tm.validity?.startsWith("INVALID")?"negative":tm.validity?.startsWith("STILL VALID")?"positive":"")+'">'+escHtml(tm.validity||"Monitoring")+'</strong><p>'+escHtml(tm.reason||"No additional explanation available from the current price snapshot.")+'</p><small>Adverse move has used '+Number(tm.adverseRiskUsedPercent||0).toFixed(1)+'% of planned risk. '+(tm.validity?.startsWith("STILL VALID")?"The stop-loss remains the defined invalidation level.":"")+'</small></div></details><small class="trade-monitor-note">Progress is measured from the validated entry against planned risk and target. Price movement only; not account P&L.</small></div>':"";
  const geminiAction=enableGemini?'<button class="signal-gemini-btn" data-gemini-symbol="'+escHtml(item.symbol)+'">Ask Gemini</button>':"";
- return '<article class="signal-card" data-signal-symbol="'+escHtml(item.symbol)+'"><div class="signal-card-head"><div><div class="signal-name">'+escHtml(names[item.symbol]||item.symbol)+'</div><div class="stage-detail">'+escHtml(item.status||"MONITORING")+' · '+escHtml(item.session||"")+' · '+escHtml(item.mode||"")+' · '+escHtml(item.grade||"C")+'</div></div><span class="signal-pill '+pill+'">'+escHtml(direction)+'</span></div><div class="signal-progress"><span style="width:'+progress+'%"></span></div><div class="signal-count">'+done+' / 6 stages · '+progress.toFixed(2)+'%</div><div class="stage-detail">SPREAD: '+(item.spread&&typeof item.spread==="object"?escHtml(item.spread.label||((item.spread.available&&Number.isFinite(Number(item.spread.value)))?Number(item.spread.value).toPrecision(6):"N/A · quote spread unavailable")):(item.spread!==null&&item.spread!==undefined?escHtml(String(item.spread)):"N/A · quote spread unavailable"))+'</div><div class="stage-section"><div class="stage-section-heading">SIX SCANNER STAGES · '+done+'/6</div><div class="stage-list">'+stageHtml+'</div></div><details class="signal-info-accordion" style="margin-top:10px;border:1px solid #42171d;border-radius:10px;padding:10px;background:#0d090a"><summary style="cursor:pointer;font-size:11px;font-weight:850;color:#f0dfe1">LIQUIDITY & SWING LEVELS · 6 LEVELS · tap to expand</summary><div class="level-grid">'+mainPools+'</div><div class="liquidity-activity"><div class="liquidity-heading">LIQUIDITY ACTIVITY</div>'+(activity||'<div class="liquidity-activity-item">Waiting for fresh M5 candles.</div>')+'</div></details>'+geminiAction+plan+monitor+'<div class="signal-reason">'+escHtml(item.reason||"Waiting for valid market structure.")+'</div><div class="signal-foot">Setup '+escHtml(item.setupId||"pending")+' · Last candle '+escHtml(item.lastCandleTime||"unavailable")+'</div></article>';
+ return '<article class="signal-card" data-signal-symbol="'+escHtml(item.symbol)+'"><div class="signal-card-head"><div><div class="signal-name">'+escHtml(names[item.symbol]||item.symbol)+'</div><div class="stage-detail">'+escHtml(item.status||"MONITORING")+' · '+escHtml(item.session||"")+' · '+escHtml(item.mode||"")+' · '+escHtml(item.grade||"C")+'</div></div><span class="signal-pill '+pill+'">'+escHtml(direction)+'</span></div><div class="signal-progress"><span style="width:'+progress+'%"></span></div><div class="signal-count">'+done+' / 6 ORB stages · '+progress.toFixed(2)+'%</div><div class="stage-detail">SPREAD: '+(item.spread&&typeof item.spread==="object"?escHtml(item.spread.label||((item.spread.available&&Number.isFinite(Number(item.spread.value)))?Number(item.spread.value).toPrecision(6):"N/A · quote spread unavailable")):(item.spread!==null&&item.spread!==undefined?escHtml(String(item.spread)):"N/A · quote spread unavailable"))+'</div><div class="stage-section"><div class="stage-section-heading">NEW YORK OPENING RANGE · '+done+'/6</div><div class="stage-list">'+stageHtml+'</div></div>'+(item.setup&&Number.isFinite(Number(item.setup.rangeHigh))&&Number.isFinite(Number(item.setup.rangeLow))?'<div class="signal-reason">OPENING RANGE · HIGH '+escHtml(String(item.setup.rangeHigh))+' · LOW '+escHtml(String(item.setup.rangeLow))+(Number.isFinite(Number(item.setup.brokenLevel))?' · BREAK / RETEST '+escHtml(String(item.setup.brokenLevel)):"")+'</div>':"")+geminiAction+plan+monitor+'<div class="signal-reason">'+escHtml(item.reason||"Waiting for the New York opening-range setup.")+'</div><div class="signal-foot">Setup '+escHtml(item.setupId||"pending")+' · Last candle '+escHtml(item.lastCandleTime||"unavailable")+'</div></article>';
 }
 window.askGeminiForSignal=function(symbol){\n const ctx=window.marketGeminiSnapshots&&window.marketGeminiSnapshots[symbol];if(!ctx){alert('This market snapshot is not available. Refresh the Market page.');return}\n activeGeminiSymbol=symbol;\n const pair=symbols.find(x=>x.id===symbol),name=pair?.title||symbol;\n const prompt='Analyze '+name+' using the live Analyzer Pro candles and exact scanner snapshot below. Do not invent prices or confirmations.\\n\\nSCANNER SNAPSHOT:\\n'+JSON.stringify(ctx)+'\\n\\nLIQUIDITY MAP: show only six levels: PDH/PDL from the previous completed daily candle; SessionHigh/SessionLow from the full active Asia (09:00–18:00 Tokyo), London (08:00–17:00 London), or New York (08:00–17:00 New York) session; and the latest confirmed 5-bar SwingHigh/SwingLow from M5. Priority is PDH/PDL, then Session H/L, then Swing H/L. Stage 2 is map-only.\\n\\nSTAGE 3: identify the exact one of those six levels swept. Bearish sweep requires candle high strictly above a liquidity high and candle close below that same level. Bullish sweep requires candle low strictly below a liquidity low and close above that same level. State level name, exact price, candle time, sweep extreme and reclaim close. A wick alone is not a sweep.\\n\\nENTRY: after a bearish sweep, wait for a completed M5 candle close below the latest confirmed SwingLow; after a bullish sweep, wait for a completed M5 close above the latest confirmed SwingHigh. Enter only at the OPEN of the immediately following M1 candle. Never enter on the sweep candle or chase a missed next-candle entry.\\n\\nRISK: short stop = sweep candle high + 0.05%; long stop = sweep candle low - 0.05%. Target the nearest opposing one of the six liquidity levels that is beyond entry and provides at least 1.5R. If none qualifies, skip. Apply session, spread, risk, max-trade and 30-minute same-level cooldown filters. If spread or a required filter is unavailable, say WAIT and name the missing filter.\\n\\nTHREE REQUIRED INDEPENDENT CHARTS: the application renders three separate clickable charts from live candle data. In your written analysis, explicitly name which of the six liquidity levels is currently being approached, its exact price and distance from current price, and classify it as untouched, approaching, swept or confirmed. Diagram 1 is the six-level liquidity map. Diagram 2 is the observed liquidity sweep or, if not swept, an approach-only view; never depict an unobserved sweep as completed. Diagram 3 is the entry, structural stop-loss and opposing-liquidity take-profit risk/reward box. Use only actual scanner prices. If no valid plan or structural preview exists, say so and leave the trade boxes absent rather than inventing them.\\n\\nCRITICAL OUTPUT GATE: issue an actionable BUY/SELL plan only when scanner planReady is exactly true and all six stages are confirmed. If planReady is false, output WAIT only; do not provide hypothetical entry, stop, take-profit, reward-to-risk or chart trade boxes. Clearly separate observed candle facts from interpretation. State the exact next trigger needed. No profit guarantees or automatic execution.';\n $('geminiView').classList.add('open');$('geminiView').setAttribute('aria-hidden','false');\n $('chatInput').value='';sendGeminiMessage(prompt);\n};\nwindow.copyDerivTradePlan=async function(button){const card=button.closest('.signal-card'),status=card?.querySelector('.trade-copy-status'),lot=Number(card?.querySelector('.deriv-lot-size')?.value);if(!Number.isFinite(lot)||lot<0.01){if(status)status.textContent='Enter a valid lot size first.';return}let plan;try{plan=JSON.parse(decodeURIComponent(button.dataset.tradePlan||''))}catch(e){if(status)status.textContent='This trade plan could not be read. Refresh the signals.';return}if(!plan.entry||!plan.stopLoss||!plan.tp1){if(status)status.textContent='Entry, stop loss and TP1 must be available before copying.';return}const value=x=>x===null||x===undefined||x===''?'—':String(x);const text=['DERIV MT5 · DEMO ORDER DETAILS','Symbol: '+value(plan.symbol),'Direction: '+value(plan.direction),'Execution: '+value(plan.orderType),'Lot size: '+lot,'Entry: '+value(plan.entry),'Entry zone: '+value(plan.entryZone),'Stop loss: '+value(plan.stopLoss),'TP1: '+value(plan.tp1),'TP2: '+value(plan.tp2),'TP3: '+value(plan.tp3),'Entry timeframe: '+value(plan.timeframe),'Risk / reward: '+value(plan.riskReward),'','Manual order only — verify symbol, volume, entry and risk in Deriv MT5 before placing.'].join('\\n');try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(text)}else{const box=document.createElement('textarea');box.value=text;box.style.position='fixed';box.style.opacity='0';document.body.appendChild(box);box.select();if(!document.execCommand('copy'))throw Error('Clipboard permission unavailable');box.remove()}if(status)status.textContent='Copied. Open Deriv MT5 and paste the order details.'}catch(e){if(status)status.textContent='Copy failed. Allow clipboard access or copy manually.'}};\nfunction renderMarketLoading(){
- const names=["Context","Six Liquidity Levels","Liquidity Sweep","Swing Break Confirmation (M5)","Next-Candle Entry (M1)","Risk & Execution Validation"];
- const rows=symbols.map(m=>'<details class="market-rank-expand" open><summary><span class="market-rank-number">—</span><span class="market-rank-summary-name">'+escHtml(m.title)+'<small>WAITING FOR WORKER</small></span><span class="market-rank-value">0.00%</span></summary><div class="market-rank-expanded"><div class="signal-card"><div class="stage-list">'+names.map((n,i)=>'<div class="stage-row"><span class="stage-bullet">'+(i+1)+'</span><div class="stage-main"><div class="stage-name">'+n+'</div><div class="stage-detail">Waiting for Worker candle analysis.</div></div><span class="stage-state">WAITING</span></div>').join("")+'</div></div></div></details>').join("");
- $("signalCards").innerHTML='<div class="market-rank-head"><strong>POST-SWEEP OPPORTUNITIES · 13 MARKETS SCANNED</strong><span>Stage 3 confirmed · Stage 5 entry window live</span></div><div class="market-rank-board">'+(rows||'<div class="panel">No post-sweep opportunities yet. All 13 markets continue scanning; a market appears here only after Stage 3 is confirmed and Stage 5 remains valid.</div>')+'</div>';
+ const names=["New York Opening Range (M15)","M5 Breakout Close","M5 Break-and-Retest","M1 Entry Confirmation","Structural Trade Plan","Risk & Execution Validation"];
+ const rows=symbols.map(m=>'<details class="market-rank-expand" open><summary><span class="market-rank-number">—</span><span class="market-rank-summary-name">'+escHtml(m.title)+'<small>WAITING FOR WORKER</small></span><span class="market-rank-value">0.00%</span></summary><div class="market-rank-expanded"><div class="signal-card"><div class="stage-list">'+names.map((n,i)=>'<div class="stage-row"><span class="stage-bullet">'+(i+1)+'</span><div class="stage-main"><div class="stage-name">'+n+'</div><div class="stage-detail">Waiting for verified candle evidence.</div></div><span class="stage-state">WAITING</span></div>').join("")+'</div></div></div></details>').join("");
+ $("signalCards").innerHTML='<div class="market-rank-head"><strong>NEW YORK ORB · 13 MARKETS SCANNED</strong><span>M15 range → M5 breakout → M5 retest → M1 confirmation</span></div><div class="market-rank-board">'+(rows||'<div class="panel">Waiting for ORB setups. No signal is issued before the opening range and retest are confirmed.</div>')+'</div>';
 }
 function updateJournalLiveTick(tick){
  if(!tick)return;
@@ -187,17 +187,17 @@ function refreshSignals(showLoading=true,force=false){
   const results=Array.isArray(data.results)?data.results:[];
   window.marketGeminiSnapshots=Object.fromEntries(results.map(x=>[x.symbol,x]));
   const valid=results.filter(x=>x&&x.status!=="FEED DELAYED"&&Array.isArray(x.stages)&&x.stages.length===6);
-  // Retain confirmed post-sweep setups across transient scan regressions.
+  // Retain confirmed ORB setups across transient scan regressions.
   // Retention is display-only: current scan data remains authoritative for entry validation.
   const hasOpenJournalTrade=x=>Array.isArray(x?.journalEntries)&&x.journalEntries.some(t=>t?.status==="OPEN");
   const isTerminalTrade=x=>/^TRADE CLOSED · (WIN|LOSS)$/.test(String(x?.status||"").toUpperCase());
   const expiredStates=["EXPIRED","ENTRY WINDOW PASSED","CANCELLED","NEWS BLOCKED","INVALIDATED"];
-  const isPostSweepCandidate=x=>!isTerminalTrade(x)&&(hasOpenJournalTrade(x)
+  const isOrbCandidate=x=>!isTerminalTrade(x)&&(hasOpenJournalTrade(x)
     ||(!!x.stages?.[2]?.confirmed
       &&!expiredStates.includes(String(x.stages?.[4]?.status||"").toUpperCase())
       &&!x.entryWindowExpired
       &&!expiredStates.includes(String(x.status||"").toUpperCase())));
-  const retentionKey="analyzerProPostSweepRetentionV1";
+  const retentionKey="analyzerProOrbRetentionV1";
   const retentionNow=Date.now(),retentionTtl=20*60*1000;
   let retained={};try{retained=JSON.parse(sessionStorage.getItem(retentionKey)||"{}")||{}}catch(e){retained={}}
   for(const [symbol,item] of Object.entries(retained))if(!item||retentionNow-Number(item.lastSeen||item.firstSeen||0)>retentionTtl)delete retained[symbol];
@@ -205,7 +205,7 @@ function refreshSignals(showLoading=true,force=false){
   for(const x of valid){
     const symbol=String(x.symbol||"").toUpperCase();
     if(isTerminalTrade(x)||expiredStates.includes(String(x.status||"").toUpperCase())||expiredStates.includes(String(x.stages?.[4]?.status||"").toUpperCase())||x.entryWindowExpired){delete retained[symbol];continue}
-    if(isPostSweepCandidate(x)){
+    if(isOrbCandidate(x)){
       const prior=retained[symbol];
       retained[symbol]={snapshot:x,firstSeen:prior?.firstSeen||retentionNow,lastSeen:retentionNow,stale:false};
     }
@@ -213,11 +213,11 @@ function refreshSignals(showLoading=true,force=false){
   const ranked=[];
   for(const [symbol,item] of Object.entries(retained)){
     const current=currentBySymbol.get(symbol);
-    if(current&&isPostSweepCandidate(current)){ranked.push({...current,_retentionFirstSeen:item.firstSeen,_retainedDisplay:false});continue}
+    if(current&&isOrbCandidate(current)){ranked.push({...current,_retentionFirstSeen:item.firstSeen,_retainedDisplay:false});continue}
     const previous=item.snapshot;
     // Do not retain a candidate if a fresh scan explicitly says its setup expired or was cancelled.
     if(current&&(isTerminalTrade(current)||expiredStates.includes(String(current.status||"").toUpperCase())||expiredStates.includes(String(current.stages?.[4]?.status||"").toUpperCase())||current.entryWindowExpired)){delete retained[symbol];continue}
-    if(previous&&isPostSweepCandidate(previous)){
+    if(previous&&isOrbCandidate(previous)){
       ranked.push({...previous,_retentionFirstSeen:item.firstSeen,_retainedDisplay:true,status:"MONITORING · LAST CONFIRMED"});
       item.stale=true;
     }
@@ -227,8 +227,8 @@ function refreshSignals(showLoading=true,force=false){
   ranked.sort((a,b)=>Number(hasOpenJournalTrade(b))-Number(hasOpenJournalTrade(a))
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0));
   const isWeekendClosed=(x)=>{const d=new Date((Number(data.generatedAt)||Date.now()/1000)*1000).getUTCDay();return x&&x.status==="FEED DELAYED"&&x.symbol!=="BTCUSD"&&(d===0||d===6)};const weekendClosed=results.filter(isWeekendClosed);const unavailable=results.filter(x=>!x||x.status==="FEED DELAYED"&&!isWeekendClosed(x));
-  // Every scanned market belongs in the ranking, even before a liquidity sweep.
-  // Retained post-sweep snapshots remain available, while fresh markets fill the board.
+  // Every scanned market belongs in the ranking, including markets still waiting for the opening range.
+  // Retained ORB snapshots remain available, while fresh markets fill the board.
   const rankedBySymbol=new Map(ranked.map(x=>[String(x.symbol||"").toUpperCase(),x]));
   for(const x of results){
     const symbol=String(x?.symbol||"").toUpperCase();
@@ -240,7 +240,7 @@ function refreshSignals(showLoading=true,force=false){
     ||Number(b.completedStages||0)-Number(a.completedStages||0)
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0)
     ||Number(rankIndex.get(String(a.symbol||"").toUpperCase())||0)-Number(rankIndex.get(String(b.symbol||"").toUpperCase())||0));
-  const stageNames=["Context","Six Liquidity Levels","Liquidity Sweep","Swing Break Confirmation (M5)","Next-Candle Entry (M1)","Risk & Execution Validation"];
+  const stageNames=["New York Opening Range (M15)","M5 Breakout Close","M5 Break-and-Retest","M1 Entry Confirmation","Structural Trade Plan","Risk & Execution Validation"];
   const rows=ranked.slice(0,16).map((x,i)=>{
     const p=Math.max(0,Math.min(100,Number(x.progress)||0)),pct=p.toFixed(2)+"%",direction=x.planReady?x.direction:"WAIT";
     if(i<3){
@@ -282,7 +282,7 @@ function refreshSignals(showLoading=true,force=false){
   connectJournalLiveFeed(activeJournal);
   const board='<div class="market-rank-head"><strong>TOP 3 · FULL SIX-STAGE BREAKDOWN</strong><span>Ranks 4–16 · percentage only</span></div><div class="market-rank-board">'+(rows||'<div class="panel">Waiting for the 16 market scan results.</div>')+'</div>';
   const ready=valid.filter(x=>x.planReady===true&&(x.direction==="BUY"||x.direction==="SELL"));
-  $("signalCards").innerHTML=board+(ready.length?'<details class="liquidity-details"><summary>Validated entry plans · '+ready.length+'</summary>'+ready.map((x,i)=>'<div class="signal-rank-label">VALID ENTRY '+(i+1)+'</div>'+renderSignalCard(x,true)).join("")+'</details>':'<div class="panel"><strong>WAIT · No fully validated entry.</strong><p class="sub">All six sequential stages and the active session profile are required.</p></div>')+(weekendClosed.length?'<div class="panel"><strong>MARKET CLOSED · WEEKEND ('+weekendClosed.length+')</strong><p class="sub">'+weekendClosed.map(x=>escHtml(x.symbol+": Waiting for its next market session.")).join("<br>")+'</p></div>':"")+(unavailable.length?'<div class="panel"><strong>FEED DELAYED ('+unavailable.length+')</strong><p class="sub">'+unavailable.map(x=>escHtml(x.symbol+": "+(x.reason||"Provider data stale"))).join("<br>")+'</p></div>':"");
+  $("signalCards").innerHTML=board+(ready.length?'<details class="orb-details"><summary>Validated entry plans · '+ready.length+'</summary>'+ready.map((x,i)=>'<div class="signal-rank-label">VALID ENTRY '+(i+1)+'</div>'+renderSignalCard(x,true)).join("")+'</details>':'<div class="panel"><strong>WAIT · No fully validated entry.</strong><p class="sub">All six sequential stages and the active session profile are required.</p></div>')+(weekendClosed.length?'<div class="panel"><strong>MARKET CLOSED · WEEKEND ('+weekendClosed.length+')</strong><p class="sub">'+weekendClosed.map(x=>escHtml(x.symbol+": Waiting for its next market session.")).join("<br>")+'</p></div>':"")+(unavailable.length?'<div class="panel"><strong>FEED DELAYED ('+unavailable.length+')</strong><p class="sub">'+unavailable.map(x=>escHtml(x.symbol+": "+(x.reason||"Provider data stale"))).join("<br>")+'</p></div>':"");
   const stamp=new Date(data.timestamp||Date.now());$("signalUpdated").textContent="Last Worker scan "+new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(stamp)+" EAT";
   status.textContent=valid.length+"/"+results.length+" MARKETS · "+ready.length+" VALIDATED ENTRIES · SIX STAGES";
  }catch(e){status.textContent="FEED DELAYED · "+String(e?.message||e).slice(0,110)}finally{signalBusy=false;if(signalRefreshPending){signalRefreshPending=false;setTimeout(()=>{if(document.visibilityState!=="hidden"&&$("marketView")?.classList.contains("active"))refreshSignals(false,false)},250)}}})();
@@ -895,7 +895,7 @@ async function handleJournalHistory(env){
 }
 async function handleSixStageSignals(env, requestedSymbol=null) {
   if(requestedSymbol&&!SCAN_SYMBOLS.has(requestedSymbol))return Response.json({error:"Unsupported scanner symbol."},{status:400});
-  const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","1h","4h","1d"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
+  const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[];
   let newsEvents=[];
   try{const calendar=await handleCalendar(),payload=await calendar.json();newsEvents=Array.isArray(payload.events)?payload.events:[]}catch{}
   for(let offset=0;offset<symbols.length;offset+=4){
@@ -949,6 +949,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       const activeId=setups.__active||null;
       let previous=activeId?setups[activeId]:null;
+      if(previous&&previous.strategy!=="NY_ORB"){delete setups.__active;previous=null;}
       // Never restore a setup whose journal trade has already reached TP or SL.
       if(activeId&&journal.some(x=>x.setupId===activeId&&x.status!=="OPEN")){
         delete setups.__active;
@@ -959,7 +960,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         previous.history=[...(previous.history||[]),{type:"PAUSED",reason:"Session boundary: "+previous.session+" → "+session,at:now}];
         setups[activeId]=previous;delete setups.__active;previous=null;
       }
-      const mode=session==="Dead zone"?"MONITOR":"LIVE";
+      const mode=session==="New York"?"LIVE":"MONITOR";
       state.modes={...DEFAULT_MODES};
       const errors={};
       const loaded=await Promise.all(timeframes.map(async tf=>{
@@ -976,12 +977,12 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
       let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,cooldowns,openTradeSetupIds,riskPercent:1},now);
       // When an entry window expires, archive that exact pool immediately and
-      // rescan this same market against fresh liquidity in the same Worker pass.
+      // rescan this same market against fresh ORB in the same Worker pass.
       // Do not let the expired setup occupy a ranked opportunity slot.
       const expiredOpenForSymbol=journal.some(x=>x&&x.symbol===symbol&&x.status==="OPEN");
       if(result.entryWindowExpired&&!expiredOpenForSymbol&&result.setup){
         const expiredRecord={...result.setup,status:"EXPIRED",expiredAt:now,updatedAt:now,
-          history:[...(result.setup.history||[]),{type:"EXPIRED",reason:"Entry window passed; pool archived and fresh liquidity scan started.",at:now}]};
+          history:[...(result.setup.history||[]),{type:"EXPIRED",reason:"Entry window passed; pool archived and fresh ORB scan started.",at:now}]};
         setups[expiredRecord.id]=expiredRecord;
         delete setups.__active;
         previous=null;
@@ -1019,7 +1020,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       result.feedDiagnostics=Object.fromEntries(Object.entries(errors).map(([tf,message])=>[tf,String(message).slice(0,500)]));
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
-      result.spread={available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
+      const observedSpread=Number(candles.spread);result.spread=Number.isFinite(observedSpread)&&observedSpread>=0?{available:true,value:observedSpread,label:"SPREAD: "+observedSpread.toPrecision(6),source:"market quote"}:{available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
       const imminentNews=scannerNewsEvent(symbol,newsEvents,now);
       if(imminentNews){
         const newsReason="Blocked by imminent high-impact "+imminentNews.currency+" news: "+imminentNews.title+" · "+imminentNews.date;
@@ -1042,7 +1043,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       if(completedSetup){
         result.stages=(result.stages||[]).map((s,i)=>i===0
           ? {...s,progress:1,confirmed:true,status:"CONFIRMED"}
-          : {...s,progress:0,confirmed:false,status:"WAITING",detail:"WAITING · previous setup already "+completedSetup.status+"; scanning for fresh liquidity."});
+          : {...s,progress:0,confirmed:false,status:"WAITING",detail:"WAITING · previous setup already "+completedSetup.status+"; scanning for fresh ORB setup."});
         const resetProgress=calculateProgress(result.stages);
         result.progress=resetProgress.progress;
         result.completedStages=resetProgress.completedStages;
@@ -1070,7 +1071,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
         setups[id]={...old,...result.setup,plan:result.entryWindowExpired?(expiredOpen?(old.plan||journal.find(x=>x.setupId===id&&x.status==="OPEN")?.plan||null):null):(result.plan||old.plan||null),planReady:result.entryWindowExpired?false:result.setup.planReady,status:result.entryWindowExpired?(expiredOpen?"TRADE MONITORING · ENTRY WINDOW PASSED":"EXPIRED"):(result.setup.status||old.status),history:old.history||[],lockedStages};
         if(result.entryWindowExpired&&!expiredOpen){
           const history=setups[id].history||[],last=history.at(-1);
-          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The immediate next M1 candle entry window passed. No late entry; wait for a fresh liquidity sweep.",at:now});
+          if(!last||last.type!=="EXPIRED")history.push({type:"EXPIRED",reason:"The immediate next M1 candle entry window passed. No late entry; wait for a new ORB breakout.",at:now});
           setups[id].history=history;delete setups.__active;
           if(!journal.some(x=>x.setupId===id))journal.push({setupId:id,symbol,status:"EXPIRED",createdAt:now,closedAt:now,expiredAt:now});
         }else setups.__active=id;
@@ -1204,7 +1205,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
   }
   results.sort((a,b)=>{const ae=!!a.entryWindowExpired||a.status==="ENTRY WINDOW PASSED"||a.status==="EXPIRED",be=!!b.entryWindowExpired||b.status==="ENTRY WINDOW PASSED"||b.status==="EXPIRED";return Number(ae)-Number(be)||(Number(b.progress)||0)-(Number(a.progress)||0)});
   for(const result of results){result.feedAvailable=result.status!=="FEED DELAYED";result.generatedAt=now;}
-  return Response.json({ok:true,provider:"Free multi-provider candle scanner · fresh six-stage Worker scan",symbols:results.length,generatedAt:now,timestamp:new Date(now*1000).toISOString(),timeframes:["1m","5m","15m"],contextTimeframes:["4h","1d"],total:results.length,available:results.filter(x=>x.feedAvailable).length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
+  return Response.json({ok:true,provider:"Free multi-provider candle scanner · fresh six-stage New York ORB scan",symbols:results.length,generatedAt:now,timestamp:new Date(now*1000).toISOString(),timeframes:["1m","5m","15m"],contextTimeframes:[],total:results.length,available:results.filter(x=>x.feedAvailable).length,results},{headers:{"Cache-Control":"no-store, max-age=0"}});
 }
 async function handleScannerMode(request,env){
  const symbol=new URL(request.url).searchParams.get("symbol")||"EURUSD";
@@ -1342,4 +1343,4 @@ export default {
   }
 };
 
-// Daily/session/swing liquidity scanner · validated for production deployment.
+// New York ORB break-and-retest scanner · validated for production deployment.
