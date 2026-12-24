@@ -979,6 +979,22 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       
       const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
       let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,openTradeSetupIds,riskPercent:1},now);
+      // Replay today's New York session from completed candles so later scans retain its real entry.
+      const sessionReview=replayNewYorkSession(symbol,candles,now);
+      result.sessionReview=sessionReview;
+      if(sessionReview&&sessionReview.setupId&&sessionReview.entry>0&&sessionReview.stopLoss>0&&Array.isArray(sessionReview.targets)&&sessionReview.targets.length===3&&!sessionReview.ambiguous){
+        const replayId=sessionReview.setupId;
+        if(!journal.some(x=>x.setupId===replayId)){
+          const replayPlan={direction:sessionReview.direction,entry:sessionReview.entry,stopLoss:sessionReview.stopLoss,takeProfit:Number(sessionReview.targets[2].price),riskReward:Number(sessionReview.riskReward)||Number(sessionReview.targets[2].riskReward),targets:sessionReview.targets,entryTime:sessionReview.entryTime,confirmationTime:sessionReview.entryTime,timeframe:"M1",retestTime:null,stopTimeframe:"M5",orderType:"MARKET"};
+          const isOpen=sessionReview.status==="OPEN AT LAST VERIFIED CANDLE";
+          const isWin=sessionReview.status==="TP3 HIT";
+          const isLoss=sessionReview.status==="SL HIT"||sessionReview.status.startsWith("SL HIT AFTER TP");
+          if(isOpen||isWin||isLoss){
+            const exitR=isWin?Number(sessionReview.targets[2].riskReward):isLoss?-1:null;
+            journal.push({setupId:replayId,symbol,session:"New York",direction:sessionReview.direction,plan:replayPlan,targetHits:sessionReview.hitTargets||[],status:isOpen?"OPEN":isWin?"WIN":"LOSS",createdAt:Number(sessionReview.entryTime)+60,closedAt:isOpen?null:Number(sessionReview.exitTime||now),exitPrice:isOpen?null:Number(sessionReview.exitPrice),finalR:exitR,recoveredFrom:"verified-new-york-m1-replay"});
+          }
+        }
+      }
       // When an entry window expires, archive that exact pool immediately and
       // rescan this same market against fresh Breakout & Retest setup in the same Worker pass.
       // Do not let the expired setup occupy a ranked opportunity slot.
