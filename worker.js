@@ -395,6 +395,12 @@ function renderGeminiChart(target,chartData){
   const heading=document.createElement("div");heading.textContent=item.title;heading.style.cssText="font-size:12px;font-weight:900;letter-spacing:.04em;margin:2px 2px 8px;color:#f5e9ea;";
   const host=document.createElement("div");host.style.cssText="width:100%;min-width:0;";
   section.append(heading,host);grid.appendChild(section);renderGeminiChart(host,item.data);
+  if(item.title.startsWith("1 · SIX-LEVEL")){
+   const levels=Array.isArray(chartData.referenceLevels)?chartData.referenceLevels:(Array.isArray(chartData.rawLevels)?chartData.rawLevels:[]);
+   const levelBox=document.createElement("div");levelBox.style.cssText="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px;";
+   levels.slice(0,6).forEach(level=>{if(!Number.isFinite(Number(level.price)))return;const cell=document.createElement("div");cell.style.cssText="min-width:0;padding:9px;border:1px solid #452027;border-radius:8px;background:#100a0b;";const name=document.createElement("strong");name.style.cssText="display:block;font-size:10px;color:"+(String(level.side).toUpperCase()==="HIGH"?"#8db9ee":"#c4a6ed");name.textContent=String(level.label||level.name||"LIQUIDITY").toUpperCase();const val=document.createElement("span");val.style.cssText="display:block;margin-top:4px;font-size:12px;font-weight:900;color:#fff;font-variant-numeric:tabular-nums;overflow-wrap:anywhere";val.textContent=Number(level.price).toLocaleString(undefined,{maximumFractionDigits:8});cell.append(name,val);levelBox.appendChild(cell)});
+   if(levelBox.childElementCount)host.appendChild(levelBox);
+  }
   const card=host.querySelector(".gemini-chart-card");
   if(card){const title=card.querySelector(".gemini-chart-title");if(title)title.textContent=item.title;const note=card.querySelector(".gemini-chart-note");if(note)note.textContent=item.note;}
  }
@@ -435,7 +441,7 @@ function openGeminiChartFullscreen(chartData,card){
  }
  const note=document.createElement('div');note.className='gemini-chart-fullscreen-note';note.textContent='Yellow route = expected next structural path and opposing-liquidity continuation, not confirmed price movement or a guaranteed prediction. Verify live price, spread and structure in MT5.';
  body.append(chartWrap,zoom,table,note);top.append(heading,close);overlay.append(top,body);document.body.appendChild(overlay);document.body.style.overflow='hidden';
- const dismiss=()=>{overlay.remove();document.body.style.overflow='';document.removeEventListener('keydown',onKey)};
+ const dismiss=()=>{zoomLevel=1;panX=0;panY=0;if(svg)svg.setAttribute('viewBox',originalViewBox);const sourceSvg=card&&card.querySelector('svg');if(sourceSvg)sourceSvg.setAttribute('viewBox',originalViewBox);overlay.remove();document.body.style.overflow='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey)};
  const onKey=e=>{if(e.key==='Escape')dismiss()};
  close.addEventListener('click',dismiss);overlay.addEventListener('click',e=>{if(e.target===overlay)dismiss()});document.addEventListener('keydown',onKey);close.focus();
 }
