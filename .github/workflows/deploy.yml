@@ -25,18 +25,21 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate Worker syntax and active ORB strategy
+      - name: Validate Worker syntax and Breakout & Retest strategy
         run: |
           node --check worker.js
           node --check scanner-engine.js
-          grep -q 'New York Opening Range (M15)' scanner-engine.js
-          grep -q 'M5 Breakout Close' scanner-engine.js
-          grep -q 'M5 Break-and-Retest' scanner-engine.js
-          grep -q 'M1 Entry Confirmation' scanner-engine.js
-          grep -q 'NY_ORB' scanner-engine.js
-          grep -q 'entry+2*risk' scanner-engine.js
-          ! grep -Eq 'findLiquiditySweep|makePools|PDH|PDL' scanner-engine.js
-          grep -q 'New York ORB' worker.js
+          grep -q 'Daily H4 Opening Range' scanner-engine.js
+          grep -q 'H1 Breakout Close' scanner-engine.js
+          grep -q 'H1 Break-and-Retest' scanner-engine.js
+          grep -q 'Previous-Day & Pre-Market Levels' scanner-engine.js
+          grep -q 'New York M15 Range + M5 Breakout' scanner-engine.js
+          grep -q 'M5 Retest · Entry · Structural SL/TP' scanner-engine.js
+          grep -q 'BREAK_RETEST' scanner-engine.js
+          grep -q 'targetReference' scanner-engine.js
+          grep -q 'Breakout & Retest' worker.js
+          grep -q 'timeframes=["1m","5m","15m","1h"]' worker.js
+          ! grep -Eq 'findLiquiditySweep|makePools|sweepCandidates|poolLabel|poolPrice' scanner-engine.js worker.js
           grep -q 'result.tradeMonitor.status==="TAKE PROFIT REACHED"' worker.js
           grep -q 'TRADE CLOSED · ' worker.js
           grep -q 'isTerminalTrade' worker.js
