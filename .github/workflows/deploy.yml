@@ -29,6 +29,8 @@ jobs:
         run: |
           node --check worker.js
           node --check scanner-engine.js
+          node --check scanner-state.js
+          node scripts/durable-object-state-test.mjs
           node <<'NODE'
           const fs = require('node:fs');
           const worker = fs.readFileSync('worker.js', 'utf8');
