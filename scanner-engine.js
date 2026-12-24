@@ -23,7 +23,7 @@ const nyParts = seconds => {
 };
 export function sessionAt(seconds) {
   const p = nyParts(seconds);
-  return (p.hour > 9 || (p.hour === 9 && p.minute >= 30)) && p.hour < 12 ? "New York" : "Dead zone";
+  return (p.hour > 9 || (p.hour === 9 && p.minute >= 30)) && p.hour < 16 ? "New York" : "Dead zone";
 }
 const candleAgeSeconds = { "1m":180, "5m":600, "15m":1800 };
 const stage = (name, progress, confirmed, detail, timeframe) => ({
