@@ -815,6 +815,22 @@ async function handleJournalHistory(env){
       if(!stub)throw Error("Durable Object namespace unavailable");
       const state=(await readScannerState(env,symbol,stub,true)).state,journal=Array.isArray(state.journal)?state.journal.slice():[];
       const setups=state.setups&&typeof state.setups==="object"?state.setups:{},known=new Set(journal.map(x=>String(x?.setupId||"")).filter(Boolean)),now=Math.floor(Date.now()/1000);
+      // Recover a validated active trade if the setup snapshot survived but its
+      // journal row did not. Only the explicit active pointer can qualify; an
+      // ordinary in-progress scanner setup must never become a trade.
+      let recoveredOpen=false;
+      const activeId=String(setups.__active||""),activeSetup=activeId?setups[activeId]:null;
+      if(activeId&&activeSetup&&typeof activeSetup==="object"&&!known.has(activeId)){
+        const plan=activeSetup.plan&&typeof activeSetup.plan==="object"?activeSetup.plan:null;
+        const direction=String(activeSetup.direction||plan?.direction||"").toUpperCase();
+        const entry=Number(plan?.entry),stop=Number(plan?.stopLoss),target=Number(plan?.takeProfit??plan?.targets?.at?.(-1)?.price);
+        const setupStatus=String(activeSetup.status||"").toUpperCase();
+        const validated=activeSetup.planReady===true||setupStatus.includes("TRADE ACTIVE")||setupStatus.includes("TRADE MONITORING");
+        if(validated&&plan&&["BUY","SELL"].includes(direction)&&Number.isFinite(entry)&&entry>0&&Number.isFinite(stop)&&stop>0&&Number.isFinite(target)&&target>0&&Math.abs(entry-stop)>0&&((direction==="BUY"&&target>entry)||(direction==="SELL"&&target<entry))){
+          journal.push({setupId:activeId,symbol:String(activeSetup.symbol||symbol),session:activeSetup.session||null,direction,plan:{...plan,direction},status:"OPEN",createdAt:Number(activeSetup.createdAt||activeSetup.startedAt||activeSetup.sweepTime||0)||null,closedAt:null,exitPrice:null,finalR:null,targetHits:Array.isArray(activeSetup.targetHits)?activeSetup.targetHits:[],recoveredFrom:"active-durable-setup"});
+          known.add(activeId);recoveredOpen=true;
+        }
+      }
       for(const [id,setup] of Object.entries(setups)){
         if(!id||id==="__active"||!setup||typeof setup!=="object"||known.has(id))continue;
         const history=Array.isArray(setup.history)?setup.history:[],terminal=history.slice().reverse().find(h=>["WIN","LOSS"].includes(String(h?.type||"").toUpperCase()));
@@ -823,6 +839,15 @@ async function handleJournalHistory(env){
         const plan=setup.plan&&typeof setup.plan==="object"?setup.plan:null,direction=String(setup.direction||plan?.direction||"").toUpperCase(),entry=Number(plan?.entry),stop=Number(plan?.stopLoss),exitPrice=Number(setup.exitPrice??terminal?.price),risk=Math.abs(entry-stop),sign=direction==="BUY"?1:direction==="SELL"?-1:0,finalR=sign&&risk>0&&Number.isFinite(exitPrice)?((exitPrice-entry)*sign)/risk:null;
         journal.push({setupId:id,symbol:String(setup.symbol||symbol),session:setup.session||null,direction,plan:plan?{...plan}:null,status,createdAt:Number(setup.createdAt||setup.sweepTime||terminal?.at||setup.closedAt||now),closedAt:Number(setup.closedAt||terminal?.at||now),exitPrice:Number.isFinite(exitPrice)?exitPrice:null,finalR:Number.isFinite(finalR)?finalR:null,targetHits:Array.isArray(setup.targetHits)?setup.targetHits:[],recoveredFrom:"durable-setup-history"});
         known.add(id);
+      }
+      if(recoveredOpen){
+        try{
+          const saved=await stub.fetch("https://scanner-state/state",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({modes:state.modes,setups,journal})});
+          if(!saved.ok)throw Error("Durable Object write returned HTTP "+saved.status);
+          const confirmation=await saved.json().catch(()=>null);
+          if(!confirmation||confirmation.ok!==true)throw Error("Durable Object did not confirm recovered trade");
+          rememberScannerState(symbol,{modes:state.modes,setups,journal});
+        }catch(error){console.error("[Analyzer Pro Journal] Active trade recovery was returned but not persisted",symbol,String(error?.message||error));}
       }
       return {symbol,journal};
     }catch(error){const message=String(error?.stack||error?.message||error||"Journal read failed").slice(0,1200);console.error("[Analyzer Pro Journal] Durable Object read failed",symbol,message);return {symbol,error:message}}
