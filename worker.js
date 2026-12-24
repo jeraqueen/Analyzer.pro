@@ -918,7 +918,7 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       }
       result.feedDiagnostics=Object.fromEntries(Object.entries(errors).map(([tf,message])=>[tf,String(message).slice(0,500)]));
       if(result.status==="FEED DELAYED"&&Object.keys(errors).length){const diagnostic=Object.entries(errors).map(([tf,message])=>tf+": "+String(message).slice(0,240)).join(" | ");result.reason=String(result.reason||"Feed delayed")+" · Provider diagnostics: "+diagnostic;}
-      const observedSpread=Number(candles.spread);result.spread=Number.isFinite(observedSpread)&&observedSpread>=0?{available:true,value:observedSpread,label:"SPREAD: "+observedSpread.toPrecision(6),source:"market quote"}:{available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
+      const observedSpreadRaw=candles.spread,observedSpread=observedSpreadRaw===null||observedSpreadRaw===undefined||observedSpreadRaw===""?NaN:Number(observedSpreadRaw);result.spread=Number.isFinite(observedSpread)&&observedSpread>=0?{available:true,value:observedSpread,label:"SPREAD: "+observedSpread.toPrecision(6),source:"market quote"}:{available:false,label:"SPREAD: N/A (no bid/ask feed)",source:null};
       preserveConfirmedStageHistory(result, previous);
       // Candle history can revisit a completed ORB setup after its trade has closed.
       // Keep that result in Journal, but reset the market to Stage 1 rather than
