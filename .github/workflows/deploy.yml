@@ -34,7 +34,11 @@ jobs:
           grep -q 'H1 Break-and-Retest' scanner-engine.js
           grep -q 'Previous-Day & Pre-Market Levels' scanner-engine.js
           grep -q 'New York M15 Range + M5 Breakout' scanner-engine.js
-          grep -q 'M5 Retest · Entry · Structural SL/TP' scanner-engine.js
+          grep -q 'M5 Retest → M1 Confirmation · Entry & SL/TP' scanner-engine.js
+          grep -q 'm1AfterRetest' scanner-engine.js
+          grep -q 'M1 continuation candle confirmed' scanner-engine.js
+          grep -q 'M1 confirmation entry' worker.js
+          grep -q 'contextScore' worker.js
           grep -q 'BREAK_RETEST' scanner-engine.js
           grep -q 'targetReference' scanner-engine.js
           grep -q 'Breakout & Retest' worker.js
