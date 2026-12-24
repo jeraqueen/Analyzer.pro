@@ -43,15 +43,15 @@ const fmt = n => Number(n).toPrecision(8);
 const isCompleted = (bar, duration, now) => Number(bar.time)+duration<=now;
 function makeResult(symbol, session, mode, stages, extra={}) {
   const p=calculateProgress(stages);
-  return {symbol,session,mode,status:extra.status||"MONITORING",direction:extra.planReady?extra.direction:"WAIT",
-    setupDirection:extra.direction||"WAIT",grade:extra.planReady?"A":stages[2]?.confirmed?"B":"C",
+  return { ...extra, symbol,session,mode,status:extra.status||"MONITORING",
+    direction:extra.planReady?extra.direction:"WAIT",setupDirection:extra.direction||"WAIT",
+    grade:extra.planReady?"A":stages[2]?.confirmed?"B":"C",
     progress:p.progress,completedStages:p.completedStages,stages,planReady:!!extra.planReady,
     plan:extra.plan||null,alertEligible:!!extra.planReady&&mode==="LIVE",
     lastPrice:extra.lastPrice??null,lastCandleTime:extra.lastCandleTime??null,
     spread:extra.spread??null,reason:extra.reason||"Waiting for the New York opening-range setup.",
     setupId:extra.setupId||null,setup:extra.setup||null,entryZone:extra.entryZone||null,
-    entryWindowExpired:!!extra.entryWindowExpired,feedAvailable:extra.feedAvailable!==false,
-    ...extra};
+    entryWindowExpired:!!extra.entryWindowExpired,feedAvailable:extra.feedAvailable!==false };
 }
 export function evaluateSixStage(symbol, data, stored, nowSeconds=Math.floor(Date.now()/1000)) {
   const d=data||{}, m1=validBars(d["1m"]), m5=validBars(d["5m"]), m15=validBars(d["15m"]);
