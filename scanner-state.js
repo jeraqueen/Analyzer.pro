@@ -93,23 +93,22 @@ export class ScannerStateDO {
     };
     const stableSetups = value => {
       const copy = structuredClone(value || {});
-      for (const setup of Object.values(copy)) {
-        if (!setup || typeof setup !== "object") continue;
-        delete setup.lastProgress;
-        delete setup.updatedAt;
-        delete setup.progress;
-
-        // Context and the six-level liquidity map are recalculated from fresh
-        // candles on every scan. Their locked-stage display details can change
-        // as a session high/low or confirmed swing moves, but they are not
-        // trade events and must not force a SQLite row rewrite every poll.
-        // Persisted trade progression begins at the actual sweep (stage index
-        // 2); retain only immutable confirmations needed to reconstruct that
-        // history after an object restart. Live proximity/price fields are
-        // intentionally excluded from this durable comparison.
+      for (const [id, setup] of Object.entries(copy)) {
+        if (id === "__active" || !setup || typeof setup !== "object") continue;
+        // Scanner candles are recalculated every 30 seconds. Persist only
+        // meaningful setup state, not changing display/market snapshots.
+        for (const key of [
+          "lastProgress", "updatedAt", "progress", "lastPrice", "lastCandleTime",
+          "spread", "tradeMonitor", "feedDiagnostics", "providerErrors",
+          "reason", "entryZone", "validity", "advice", "currentPrice",
+          "liveStatus", "liveR", "targetProgressPercent", "priceUpdatedAt",
+          "adverseRiskUsedPercent"
+        ]) delete setup[key];
         if (Array.isArray(setup.lockedStages)) {
+          // Preserve all six confirmed Breakout & Retest milestones, including
+          // the daily H4 range and H1 breakout. These are not liquidity-sweep stages.
           setup.lockedStages = setup.lockedStages
-            .filter(stage => stage && stage.confirmed === true && Number(stage.index) >= 2)
+            .filter(stage => stage && stage.confirmed === true && Number.isInteger(Number(stage.index)) && Number(stage.index) >= 0 && Number(stage.index) <= 5)
             .map(stage => ({
               index: Number(stage.index),
               name: stage.name || "",
