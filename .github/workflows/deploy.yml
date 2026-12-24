@@ -57,7 +57,8 @@ jobs:
           grep -q 'Daily H4 Opening Range' scanner-engine.js
           grep -q 'H1 Breakout Close' scanner-engine.js
           grep -q 'H1 Break-and-Retest' scanner-engine.js
-          grep -q 'Previous-Day & Pre-Market Levels' scanner-engine.js
+          grep -q 'Automatic PDH/PDL + Pre-Market References' scanner-engine.js
+          grep -q 'Reference levels are context/targets only and do not block the scanner' scanner-engine.js
           grep -q 'New York M15 Range + M5 Breakout' scanner-engine.js
           grep -q 'M5 Retest → M1 Confirmation · Entry & SL/TP' scanner-engine.js
           grep -q 'm1AfterRetest' scanner-engine.js
