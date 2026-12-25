@@ -939,7 +939,7 @@ function replayNewYorkSession(symbol,candles,nowSeconds){
 
 async function handleSixStageSignals(env, requestedSymbol=null) {
   if(requestedSymbol&&!SCAN_SYMBOLS.has(requestedSymbol))return Response.json({error:"Unsupported scanner symbol."},{status:400});
-  const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","1h"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[],replayCandleData=new Map();
+  const symbols=requestedSymbol?[requestedSymbol]:[...SCAN_SYMBOLS],timeframes=["1m","5m","15m","1h","4h"],now=Math.floor(Date.now()/1000),session=sessionAt(now),results=[],replayCandleData=new Map();
   for(let offset=0;offset<symbols.length;offset+=4){
     const batch=await Promise.all(symbols.slice(offset,offset+4).map(async symbol=>{
       let stub=null,state={modes:{...DEFAULT_MODES},setups:{},journal:[]},journal=[],stateReadError=null;
