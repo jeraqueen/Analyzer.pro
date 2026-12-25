@@ -36,6 +36,11 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  const spread=Number.isFinite(spreadValue)&&spreadValue>=0?spreadValue:null;
  const alignedH4Available=h4.some(b=>{const p=nyParts(b.time);return p.day===nowNY.day&&p.hour===0&&p.minute===0&&completed(b,14400,nowSeconds)});const missing=["1h"].filter(tf=>(!d[tf]?.length||nowSeconds-Number(d[tf].at(-1).time)>candleAgeSeconds[tf])&&!alignedH4Available);
  const stages=STAGE_NAMES.map(n=>stage(n,0,false,"Waiting for the previous stage to confirm.",""));
+ if(symbol!=="BTCUSD"&&nowNY.day.endsWith("-12-25")){
+  const detail="MARKET CLOSED · Christmas Day in New York. No new FX, index, gold or silver candles are expected today. The scanner will resume from fresh broker/provider candles when the market reopens; no stale candle is being treated as live.";
+  for(let i=0;i<6;i++)stages[i]=stage(STAGE_NAMES[i],0,false,detail,i===0?"H4":i===1||i===2?"H1":i===3?"H1/M15":i===4?"M15/M5":"M5/M1");
+  return makeResult(symbol,sessionName,"OFF",stages,{status:"MARKET CLOSED",feedAvailable:false,reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread});
+ }
  if(missing.length){stages[0]=stage(STAGE_NAMES[0],0,false,"Feed delayed · missing or stale "+missing.join(", ")+" candles.","H1");lockAfter(stages,1,"LOCKED · required market data is unavailable.");return makeResult(symbol,sessionName,mode,stages,{status:"FEED DELAYED",feedAvailable:false,reason:"Stale or missing candles: "+missing.join(", "),lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread})}
  const day=nowNY.day,dayH1=h1.filter(b=>sameDay(b,day)),firstFour=dayH1.filter(b=>{const p=nyParts(b.time);return p.hour>=0&&p.hour<4&&p.minute===0&&completed(b,3600,nowSeconds)}).slice(0,4);
  // Prefer a provider H4 candle only when it opens exactly at 00:00 New York time.
