@@ -1307,6 +1307,8 @@ async function handleCalendar(request){
 async function handleMarketCandles(request){
  const u=new URL(request.url),sym=u.searchParams.get("symbol")||"",tf=u.searchParams.get("interval")||"5m";
  if(!SCAN_SYMBOLS.has(sym)||!["1m","5m","15m","30m","1h","4h","1d"].includes(tf))return Response.json({error:"Unsupported scanner symbol or timeframe"},{status:400});
+ const nyDate=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ if(sym!=="BTCUSD"&&nyDate.endsWith("-12-25"))return Response.json({symbol:sym,interval:tf,source:"New York exchange holiday calendar",marketClosed:true,bars:[]},{headers:{"Cache-Control":"public, max-age=3600"}});
  const key=sym+"|"+tf,fresh=u.searchParams.get("fresh")==="1";if(fresh)CANDLE_CACHE.delete(key);
  const cached=CANDLE_CACHE.get(key),cacheTtl=tf==="1m"?6000:60000;if(!fresh&&cached&&Date.now()-cached.at<cacheTtl)return Response.json(cached.data,{headers:{"Cache-Control":"public, max-age=5"}});
  const errors=[],crypto=sym==="BTCUSD";
