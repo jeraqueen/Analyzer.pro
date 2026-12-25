@@ -26,7 +26,7 @@ const sameDay=(b,day)=>nyParts(b.time).day===day;
 function makeResult(symbol,session,mode,stages,extra={}){const p=calculateProgress(stages);return{...extra,symbol,session,mode,status:extra.status||"MONITORING",direction:extra.planReady?extra.direction:"WAIT",setupDirection:extra.direction||"WAIT",grade:extra.planReady?"A":stages[4]?.confirmed?"B":"C",progress:p.progress,completedStages:p.completedStages,stages,planReady:!!extra.planReady,plan:extra.plan||null,alertEligible:!!extra.planReady&&mode==="LIVE",lastPrice:extra.lastPrice??null,lastCandleTime:extra.lastCandleTime??null,spread:extra.spread??null,reason:extra.reason||"Waiting for the daily range breakout-and-retest sequence.",setupId:extra.setupId||null,setup:extra.setup||null,entryZone:extra.entryZone||null,entryWindowExpired:false,feedAvailable:extra.feedAvailable!==false}}
 function lockAfter(stages,from,detail){for(let i=from;i<6;i++)stages[i]=stage(STAGE_NAMES[i],0,false,detail,"")}
 export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.now()/1000)){
- const d=data||{},m1=validBars(d["1m"]),m5=validBars(d["5m"]),m15=validBars(d["15m"]),h1=validBars(d["1h"]);
+ const d=data||{},m1=validBars(d["1m"]),m5=validBars(d["5m"]),m15=validBars(d["15m"]),h1=validBars(d["1h"]),h4=validBars(d["4h"]);
  const latest=m1.at(-1)||m5.at(-1)||m15.at(-1)||h1.at(-1);
  const live=Number(d.livePrice),liveTime=Number(d.livePriceTime);
  const price=Number.isFinite(live)&&live>0&&liveTime>0&&nowSeconds-liveTime<=90?live:(latest?.close??null);
@@ -34,15 +34,18 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  const sessionName=active?"New York":nowNY.hour>=16?"After New York":"Pre-New York",mode=active?"LIVE":"OFF";
  const spreadValue=Number(d.spread??(Number.isFinite(Number(d.ask))&&Number.isFinite(Number(d.bid))?Number(d.ask)-Number(d.bid):NaN));
  const spread=Number.isFinite(spreadValue)&&spreadValue>=0?spreadValue:null;
- const missing=["1m","5m","15m","1h"].filter(tf=>!d[tf]?.length||nowSeconds-Number(d[tf].at(-1).time)>candleAgeSeconds[tf]);
+ const missing=["1h"].filter(tf=>!d[tf]?.length||nowSeconds-Number(d[tf].at(-1).time)>candleAgeSeconds[tf]);
  const stages=STAGE_NAMES.map(n=>stage(n,0,false,"Waiting for the previous stage to confirm.",""));
  if(missing.length){stages[0]=stage(STAGE_NAMES[0],0,false,"Feed delayed · missing or stale "+missing.join(", ")+" candles.","H1");lockAfter(stages,1,"LOCKED · required market data is unavailable.");return makeResult(symbol,sessionName,mode,stages,{status:"FEED DELAYED",feedAvailable:false,reason:"Stale or missing candles: "+missing.join(", "),lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread})}
  const day=nowNY.day,dayH1=h1.filter(b=>sameDay(b,day)),firstFour=dayH1.filter(b=>{const p=nyParts(b.time);return p.hour>=0&&p.hour<4&&p.minute===0&&completed(b,3600,nowSeconds)}).slice(0,4);
- if(firstFour.length<4){const count=firstFour.length;stages[0]=stage(STAGE_NAMES[0],count/4,false,"WAIT · build and close the first four H1 candles of the New York day (00:00–04:00). Their combined high/low becomes today's H4 support/resistance range. "+count+"/4 H1 candles complete.","H1");lockAfter(stages,1,"LOCKED · first daily H4 range is not complete.");return makeResult(symbol,sessionName,mode,stages,{reason:"Waiting for the 00:00–04:00 New York daily H4 opening range.",lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"DAILY-RANGE-WAIT"].join("|")})}
- const rangeHigh=Math.max(...firstFour.map(x=>Number(x.high))),rangeLow=Math.min(...firstFour.map(x=>Number(x.low)));
- const rangeBar={time:firstFour[0].time,high:rangeHigh,low:rangeLow,close:firstFour[3].close};
+ // Prefer a provider H4 candle only when it opens exactly at 00:00 New York time.
+ // Otherwise construct the NY-aligned 00:00–04:00 range from four completed H1 candles.
+ const alignedH4=h4.find(b=>{const p=nyParts(b.time);return sameDay(b,day)&&p.hour===0&&p.minute===0&&completed(b,14400,nowSeconds)})||null;
+ const h1RangeComplete=firstFour.length===4&&firstFour.every((b,i)=>i===0||b.time===firstFour[i-1].time+3600);
+ if(!alignedH4&&!h1RangeComplete){const count=firstFour.length,rangeWindowClosed=nowNY.hour>=4;const detail=rangeWindowClosed?"FEED DELAYED · the 00:00–04:00 New York H4 candle has closed, but the provider supplied only "+count+"/4 required H1 candles and no NY-aligned H4 candle. High/low cannot be marked safely until the missing candle data arrives.":"WAIT · build and close the first four H1 candles of the New York day (00:00–04:00). Their combined high/low becomes today's H4 support/resistance range. "+count+"/4 H1 candles complete.";stages[0]=stage(STAGE_NAMES[0],rangeWindowClosed?0:count/4,false,detail,"H1");lockAfter(stages,1,"LOCKED · first daily H4 range data is incomplete.");return makeResult(symbol,sessionName,mode,stages,{status:rangeWindowClosed?"FEED DELAYED":"MONITORING",feedAvailable:!rangeWindowClosed,reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"DAILY-RANGE-WAIT"].join("|")})}
+ const rangeHigh=alignedH4?Number(alignedH4.high):Math.max(...firstFour.map(x=>Number(x.high))),rangeLow=alignedH4?Number(alignedH4.low):Math.min(...firstFour.map(x=>Number(x.low)));
  const rangeValid=rangeHigh>rangeLow&&rangeLow>0;
- stages[0]=stage(STAGE_NAMES[0],1,rangeValid,"CONFIRMED · first daily H4 candle closed (00:00–04:00 New York). Resistance "+fmt(rangeHigh)+" · support "+fmt(rangeLow)+".","H4");
+ stages[0]=stage(STAGE_NAMES[0],1,rangeValid,"CONFIRMED · first daily H4 candle closed (00:00–04:00 New York). Resistance "+fmt(rangeHigh)+" · support "+fmt(rangeLow)+". Range source: "+(alignedH4?"NY-aligned H4 candle":"four completed NY-aligned H1 candles")+".","H4");
  if(!rangeValid){lockAfter(stages,1,"LOCKED · invalid daily H4 range.");return makeResult(symbol,sessionName,mode,stages,{reason:"Invalid daily H4 range.",lastPrice:price,spread})}
  const postRangeH1=dayH1.filter(b=>b.time>=firstFour[3].time+3600&&completed(b,3600,nowSeconds));
  const breakout=postRangeH1.find(b=>Number(b.close)>rangeHigh||Number(b.close)<rangeLow)||null;
