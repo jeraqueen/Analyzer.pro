@@ -273,10 +273,15 @@ function refreshSignals(showLoading=true,force=false){
     ||Number(b.completedStages||0)-Number(a.completedStages||0)
     ||Number(a._retentionFirstSeen||0)-Number(b._retentionFirstSeen||0)
     ||Number(rankIndex.get(String(a.symbol||"").toUpperCase())||0)-Number(rankIndex.get(String(b.symbol||"").toUpperCase())||0));
+  // Only this scan's fresh candles can qualify for the Top 3. A retained
+  // snapshot is historical display data, never a current market ranking.
+  const freshRanked=ranked.filter(x=>x&&x._retainedDisplay!==true&&x.feedAvailable!==false&&x.status!=="FEED DELAYED");
+  const delayedRanked=results.filter(x=>!x||x.feedAvailable===false||x.status==="FEED DELAYED");
+  const boardRanked=[...freshRanked,...delayedRanked];
   const stageNames=["Daily H4 Opening Range","H1 Breakout Close","H1 Break-and-Retest","Previous-Day & Pre-Market Levels","New York M15 Range + M5 Breakout","M5 Retest → M1 Confirmation · Entry & SL/TP"];
-  const rows=ranked.slice(0,16).map((x,i)=>{
+  const rows=boardRanked.slice(0,16).map((x,i)=>{
     const p=Math.max(0,Math.min(100,Number(x.progress)||0)),pct=p.toFixed(2)+"%",direction=x.planReady?x.direction:"WAIT";
-    if(i<3){
+    if(i<3&&x.feedAvailable!==false&&x.status!=="FEED DELAYED"){
       const full={...x,stages:Array.isArray(x.stages)&&x.stages.length===6?x.stages:stageNames.map(name=>({name,confirmed:false,progress:0,status:"WAITING",detail:"Waiting for verified candle evidence."}))};
       return '<div class="market-ranked-detail"><div class="market-rank-headline"><strong>#'+(i+1)+' · '+escHtml(x.symbol||"Market")+'</strong><span>'+Number(x.completedStages||0)+'/6 · '+pct+'</span></div>'+renderSignalCard(full,true)+'</div>';
     }
@@ -735,6 +740,12 @@ async function scannerObjectState(env, symbol) {
   };
 }
 function preserveConfirmedStageHistory(result, previous) {
+  // Historical stage locks are never live evidence. Do not restore them when
+  // the current scan has stale/missing candles, or across a New York trading day.
+  if (result?.feedAvailable === false || result?.status === "FEED DELAYED") return;
+  const previousDay = String(previous?.day || String(previous?.id || "").split("|")[1] || "");
+  const currentDay = String(result?.setup?.day || String(result?.setupId || "").split("|")[1] || "");
+  if (!previousDay || !currentDay || previousDay !== currentDay) return;
   if (!previous || !Array.isArray(previous.lockedStages) || !previous.lockedStages.length || !Array.isArray(result.stages)) return;
   const stages = result.stages.slice();
   const invalidated = stages.find(x => String(x?.detail || "").includes("INVALIDATED"));
