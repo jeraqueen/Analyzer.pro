@@ -69,7 +69,7 @@ jobs:
           grep -q 'BREAK_RETEST' scanner-engine.js
           grep -q 'targetReference' scanner-engine.js
           grep -q 'Breakout & Retest' worker.js
-          grep -Fq 'timeframes=["1m","5m","15m","1h"]' worker.js
+          grep -Fq 'timeframes=["1m","5m","15m","1h","4h"]' worker.js
           ! grep -Eq 'findLiquiditySweep|makePools|sweepCandidates|poolLabel|poolPrice' scanner-engine.js worker.js
           grep -q 'result.tradeMonitor.status==="TAKE PROFIT REACHED"' worker.js
           grep -q 'TRADE CLOSED · ' worker.js
