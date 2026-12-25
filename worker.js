@@ -110,8 +110,7 @@ function renderSignalCard(item,enableGemini=false){
  const stageHtml=stages.map((st,i)=>{const ok=!!st.confirmed,p=ok?100:Math.max(0,Math.min(99,Number(st.progress)||0)),bad=st.status==="CANCELLED"||st.status==="INVALIDATED";return '<div class="stage-row"><span class="stage-bullet '+(ok?'done':bad?'fail':'')+'">'+(ok?'✓':bad?'×':String(i+1))+'</span><div class="stage-main"><div class="stage-top"><div class="stage-name">'+escHtml((i+1)+'. '+st.name)+'</div><strong class="stage-percent '+(ok?'done':bad?'fail':'active')+'">'+Math.round(p)+'%</strong></div><div class="stage-bar"><span class="'+(ok?'complete':'in-progress')+'" style="width:'+p+'%"></span></div><div class="stage-detail">'+escHtml(st.detail||"Waiting for verified candle evidence.")+'</div></div><span class="stage-state '+(ok?'done':bad?'fail':'')+'">'+escHtml(st.status||"WAITING")+'</span></div>'}).join("");
 
 
- const review=item.sessionReview;
- const reviewHtml=review?'<div class="trade-tp-progress"><div class="trade-monitor-head"><strong>NEW YORK SESSION RESULT · HISTORICAL M1 REPLAY</strong><span>'+escHtml(review.status)+'</span></div>'+(Number.isFinite(Number(review.entry))?'<div class="entry-plan"><div class="entry-item"><small>ENTRY</small><strong>'+escHtml(String(review.entry))+'</strong></div><div class="entry-item"><small>STOP LOSS</small><strong>'+escHtml(String(review.stopLoss))+'</strong></div>'+review.targets.map((t,i)=>'<div class="entry-item"><small>TP'+(i+1)+' · '+Number(t.riskReward).toFixed(2)+'R</small><strong>'+escHtml(String(t.price))+'</strong></div>').join('')+'</div><div class="trade-tp-grid">'+review.targets.map((t,i)=>'<div class="trade-tp-item '+(review.hitTargets.includes(i+1)?'positive':'')+'"><small>TP'+(i+1)+'</small><b>'+escHtml(String(t.price))+'</b><strong>'+(review.hitTargets.includes(i+1)?'✓ HIT':'NOT HIT')+'</strong></div>').join('')+'</div>':'<div class="stage-detail">'+escHtml(review.reason||"No validated entry was found.")+'</div>')+'<small class="trade-monitor-note">Verified candles: '+Number(review.coverageBars||0)+' · '+escHtml(review.coverageStart||"")+' to '+escHtml(review.coverageEnd||"")+'. Historical review is separate from the live Journal.</small></div>':"";
+ const reviewHtml="";
  const tm=item.tradeMonitor;
  const openJournal=(item.journalEntries||[]).find(t=>t&&t.status==="OPEN");
  const displayPlan=openJournal?.plan||item.plan||(tm?{entry:tm.entry,stopLoss:tm.stopLoss,takeProfit:tm.takeProfit}:null);
@@ -1015,22 +1014,10 @@ async function handleSixStageSignals(env, requestedSymbol=null) {
       
       const openTradeSetupIds=journal.filter(x=>x&&x.status==="OPEN").map(x=>x.setupId);
       let result=evaluateSixStage(symbol,candles,{modes:state.modes,activeSetup:previous,startDistance:previous?.startDistance,expiredSetups,openTradeSetupIds,riskPercent:1},now);
-      // Replay today's New York session from completed candles so later scans retain its real entry.
-      const sessionReview=replayNewYorkSession(symbol,candles,now);
-      result.sessionReview=sessionReview;
-      if(sessionReview&&sessionReview.setupId&&sessionReview.entry>0&&sessionReview.stopLoss>0&&Array.isArray(sessionReview.targets)&&sessionReview.targets.length===3&&!sessionReview.ambiguous){
-        const replayId=sessionReview.setupId;
-        if(!journal.some(x=>x.setupId===replayId)){
-          const replayPlan={direction:sessionReview.direction,entry:sessionReview.entry,stopLoss:sessionReview.stopLoss,takeProfit:Number(sessionReview.targets[2].price),riskReward:Number(sessionReview.riskReward)||Number(sessionReview.targets[2].riskReward),targets:sessionReview.targets,entryTime:sessionReview.entryTime,confirmationTime:sessionReview.entryTime,timeframe:"M1",retestTime:null,stopTimeframe:"M5",orderType:"MARKET"};
-          const isOpen=sessionReview.status==="OPEN AT LAST VERIFIED CANDLE";
-          const isWin=sessionReview.status==="TP3 HIT";
-          const isLoss=sessionReview.status==="SL HIT"||sessionReview.status.startsWith("SL HIT AFTER TP");
-          if(isOpen||isWin||isLoss){
-            const exitR=isWin?Number(sessionReview.targets[2].riskReward):isLoss?-1:null;
-            journal.push({setupId:replayId,symbol,session:"New York",direction:sessionReview.direction,plan:replayPlan,targetHits:sessionReview.hitTargets||[],status:isOpen?"OPEN":isWin?"WIN":"LOSS",createdAt:Number(sessionReview.entryTime)+60,closedAt:isOpen?null:Number(sessionReview.exitTime||now),exitPrice:isOpen?null:Number(sessionReview.exitPrice),finalR:exitR,recoveredFrom:"verified-new-york-m1-replay"});
-          }
-        }
-      }
+      // Live scanner is driven only by the current candle snapshot above.
+      // Historical M1 replay is deliberately excluded from live stage progression
+      // and from Journal creation; missing replay history must never gate today's scan.
+      result.sessionReview=null;
       // When an entry window expires, archive that exact pool immediately and
       // rescan this same market against fresh Breakout & Retest setup in the same Worker pass.
       // Do not let the expired setup occupy a ranked opportunity slot.
