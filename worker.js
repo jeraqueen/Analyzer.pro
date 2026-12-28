@@ -1256,7 +1256,7 @@ async function handleScannerMode(request,env){
  if(request.method==="GET")return Response.json({symbol,modes:{...DEFAULT_MODES},fixed:true},{headers:{"Cache-Control":"no-store"}});
  return Response.json({ok:true,mode:"LIVE",message:"Asian, London and New York sessions are fixed to LIVE."},{headers:{"Cache-Control":"no-store"}});
 }
-const SCAN_SYMBOLS=new Set([\"EURUSD\",\"USDJPY\",\"US30\",\"US500\",\"XAUUSD\",\"GBPUSD\",\"BTCUSD\"]);\nconst YAHOO_SYMBOLS={EURUSD:\"EURUSD=X\",USDJPY:\"JPY=X\",US30:\"^DJI\",US500:\"^GSPC\",XAUUSD:\"GC=F\",GBPUSD:\"GBPUSD=X\",BTCUSD:\"BTC-USD\"};
+const SCAN_SYMBOLS=new Set(["EURUSD","USDJPY","US30","US500","XAUUSD","GBPUSD","BTCUSD"]);\nconst YAHOO_SYMBOLS={EURUSD:"EURUSD=X",USDJPY:"JPY=X",US30:"^DJI",US500:"^GSPC",XAUUSD:"GC=F",GBPUSD:"GBPUSD=X",BTCUSD:"BTC-USD"};
 const CANDLE_CACHE=new Map();
 function proxyCleanBars(bars){const map=new Map();for(const b of Array.isArray(bars)?bars:[]){if(!b)continue;const t=Number(b.time),o=Number(b.open),h=Number(b.high),l=Number(b.low),c=Number(b.close);if(!Number.isFinite(t)||t<=0||t>Date.now()/1000+300||![o,h,l,c].every(Number.isFinite)||Math.min(o,h,l,c)<=0||h<Math.max(o,c,l)||l>Math.min(o,c,h))continue;map.set(Math.floor(t),{time:Math.floor(t),open:o,high:h,low:l,close:c,volume:Number(b.volume)||0})}return [...map.values()].sort((a,b)=>a.time-b.time)}
 function proxyValidBars(bars,interval){const clean=proxyCleanBars(bars);return clean.length>=25&&clean.at(-1).time>clean[0].time;}
