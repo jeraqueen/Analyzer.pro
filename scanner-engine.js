@@ -56,12 +56,23 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
    const p=nyParts(b.time);
    return nowNY.hour<4&&p.hour===nowNY.hour&&p.minute===0&&!completed(b,3600,nowSeconds);
   })||null;
+  // Some free providers omit the still-forming H1 bar. In that case, use
+  // fresh, completed M1 candles in the current NY hour to show observed
+  // formation progress without pretending that the H1 candle has closed.
+  const formingM1=m1.filter(b=>{
+   const p=nyParts(b.time);
+   return nowNY.hour<4&&p.day===day&&p.hour===nowNY.hour&&completed(b,60,nowSeconds);
+  });
+  const freshM1=!!m1.length&&nowSeconds-Number(m1.at(-1).time)<=180;
   const elapsedInHour=nowNY.minute*60+new Date(nowSeconds*1000).getUTCSeconds();
-  const formingFraction=formingHour?clamp(elapsedInHour/3600,0,0.999):0;
+  const observedM1Fraction=freshM1?clamp(new Set(formingM1.map(b=>Math.floor(Number(b.time)/60))).size/60,0,0.999):0;
+  const formingFraction=formingHour?clamp(elapsedInHour/3600,0,0.999):observedM1Fraction;
   const rangeProgress=clamp((count+formingFraction)/4);
   const formingText=formingHour
    ?" · H1 candle "+(nowNY.hour+1)+" forming "+Math.round(formingFraction*100)+"%"
-   :" · current H1 candle not yet present in provider data";
+   :freshM1&&formingM1.length
+    ?" · H1 candle "+(nowNY.hour+1)+" forming "+Math.round(formingFraction*100)+"% from "+new Set(formingM1.map(b=>Math.floor(Number(b.time)/60))).size+"/60 fresh M1 candles"
+    :" · current H1 candle not yet present in fresh provider data";
   const detail=rangeWindowClosed
    ?"FEED DELAYED · the 00:00–04:00 New York H4 candle has closed, but the provider supplied only "+count+"/4 required H1 candles and no NY-aligned H4 candle. High/low cannot be marked safely until the missing candle data arrives."
    :"BUILDING · NY 00:00–04:00 H4 range. "+count+"/4 H1 candles closed"+(formingHour?formingText:"")+". The live candle contributes display progress only; its high/low is not confirmed until the candle closes.";
