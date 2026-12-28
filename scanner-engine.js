@@ -47,7 +47,28 @@ export function evaluateSixStage(symbol,data,stored,nowSeconds=Math.floor(Date.n
  // Otherwise construct the NY-aligned 00:00–04:00 range from four completed H1 candles.
  const alignedH4=h4.find(b=>{const p=nyParts(b.time);return sameDay(b,day)&&p.hour===0&&p.minute===0&&completed(b,14400,nowSeconds)})||null;
  const h1RangeComplete=firstFour.length===4&&firstFour.every((b,i)=>i===0||b.time===firstFour[i-1].time+3600);
- if(!alignedH4&&!h1RangeComplete){const count=firstFour.length,rangeWindowClosed=nowNY.hour>=4;const detail=rangeWindowClosed?"FEED DELAYED · the 00:00–04:00 New York H4 candle has closed, but the provider supplied only "+count+"/4 required H1 candles and no NY-aligned H4 candle. High/low cannot be marked safely until the missing candle data arrives.":"WAIT · build and close the first four H1 candles of the New York day (00:00–04:00). Their combined high/low becomes today's H4 support/resistance range. "+count+"/4 H1 candles complete.";stages[0]=stage(STAGE_NAMES[0],rangeWindowClosed?0:count/4,false,detail,"H1");lockAfter(stages,1,"LOCKED · first daily H4 range data is incomplete.");return makeResult(symbol,sessionName,mode,stages,{status:rangeWindowClosed?"FEED DELAYED":"MONITORING",feedAvailable:!rangeWindowClosed,reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"DAILY-RANGE-WAIT"].join("|")})}
+ if(!alignedH4&&!h1RangeComplete){
+  const count=firstFour.length,rangeWindowClosed=nowNY.hour>=4;
+  // Show genuine elapsed progress for the currently forming NY-aligned H1
+  // candle, but only when the provider has supplied that candle. Closed
+  // candles remain the only inputs used to confirm the H4 range.
+  const formingHour=dayH1.find(b=>{
+   const p=nyParts(b.time);
+   return nowNY.hour<4&&p.hour===nowNY.hour&&p.minute===0&&!completed(b,3600,nowSeconds);
+  })||null;
+  const elapsedInHour=nowNY.minute*60+new Date(nowSeconds*1000).getUTCSeconds();
+  const formingFraction=formingHour?clamp(elapsedInHour/3600,0,0.999):0;
+  const rangeProgress=clamp((count+formingFraction)/4);
+  const formingText=formingHour
+   ?" · H1 candle "+(nowNY.hour+1)+" forming "+Math.round(formingFraction*100)+"%"
+   :" · current H1 candle not yet present in provider data";
+  const detail=rangeWindowClosed
+   ?"FEED DELAYED · the 00:00–04:00 New York H4 candle has closed, but the provider supplied only "+count+"/4 required H1 candles and no NY-aligned H4 candle. High/low cannot be marked safely until the missing candle data arrives."
+   :"BUILDING · NY 00:00–04:00 H4 range. "+count+"/4 H1 candles closed"+(formingHour?formingText:"")+". The live candle contributes display progress only; its high/low is not confirmed until the candle closes.";
+  stages[0]=stage(STAGE_NAMES[0],rangeWindowClosed?0:rangeProgress,false,detail,"H1");
+  lockAfter(stages,1,"LOCKED · first daily H4 range data is incomplete.");
+  return makeResult(symbol,sessionName,mode,stages,{status:rangeWindowClosed?"FEED DELAYED":"MONITORING",feedAvailable:!rangeWindowClosed,reason:detail,lastPrice:price,lastCandleTime:latest?new Date(latest.time*1000).toISOString():null,spread,setupId:[symbol,day,"DAILY-RANGE-WAIT"].join("|")});
+}
  const rangeHigh=alignedH4?Number(alignedH4.high):Math.max(...firstFour.map(x=>Number(x.high))),rangeLow=alignedH4?Number(alignedH4.low):Math.min(...firstFour.map(x=>Number(x.low)));
  const rangeValid=rangeHigh>rangeLow&&rangeLow>0;
  stages[0]=stage(STAGE_NAMES[0],1,rangeValid,"CONFIRMED · first daily H4 candle closed (00:00–04:00 New York). Resistance "+fmt(rangeHigh)+" · support "+fmt(rangeLow)+". Range source: "+(alignedH4?"NY-aligned H4 candle":"four completed NY-aligned H1 candles")+".","H4");
